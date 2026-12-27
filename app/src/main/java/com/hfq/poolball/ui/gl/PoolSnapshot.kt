@@ -1,0 +1,58 @@
+package com.hfq.poolball.ui.gl
+
+import com.hfq.poolball.physics.AimGuide
+
+data class BallSnap(
+    val id: Int,
+    val x: Float,
+    val z: Float,
+    val qw: Float,
+    val qx: Float,
+    val qy: Float,
+    val qz: Float,
+    val pocketed: Boolean,
+    val pocketIndex: Int,
+)
+
+/** 自由球预览：半透明母球 + 合法性光环。 */
+data class GhostCueSnap(
+    val x: Float,
+    val z: Float,
+    val valid: Boolean,
+    val kitchenOnly: Boolean,
+)
+
+/** 瞄准辅助线数据：几何预览（假想球/目标线/分离线/撞库反弹），hitLegal 决定配色。 */
+data class GuideSnap(
+    val guide: AimGuide,
+    val hitLegal: Boolean,
+)
+
+/**
+ * UI → GL 的一帧快照。所有角度/方向为弧度制；物理朝向以弧度角度表示。
+ */
+data class PoolSnapshot(
+    val balls: List<BallSnap>,
+    val ghostCue: GhostCueSnap?,
+    val interaction: GlInteraction,
+    /** 当前是否显示瞄准球杆（人类瞄准阶段）。 */
+    val aiming: Boolean,
+    val cueX: Float,
+    val cueZ: Float,
+    val aimDirX: Float,
+    val aimDirZ: Float,
+    val power: Float,
+    val sideTip: Float,
+    val topTip: Float,
+    /** 仅当瞄准且开启辅助线时非空。 */
+    val guide: GuideSnap?,
+    /** 每次出杆自增；GL 侧检测到递增后播放出杆动画。 */
+    val shotSeq: Int,
+    val shotCueX: Float,
+    val shotCueZ: Float,
+    val shotDirX: Float,
+    val shotDirZ: Float,
+    val shotPower: Float,
+    val shotSide: Float,
+    val shotTop: Float,
+)

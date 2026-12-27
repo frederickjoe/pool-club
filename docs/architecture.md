@@ -1,0 +1,104 @@
+# 架构与代码地图
+
+## 分层
+
+```text
+app/src/main/java/com/hfq/poolball/
+├── physics/PoolPhysics.kt      # 纯 Kotlin 物理：尺寸/常量、16 球刚体、摩擦/旋转/碰撞/落袋、瞄准辅助线
+├── game/PoolMatch.kt           # 八球规则状态机：球权、分组、犯规、自由球、8 号胜负、日志、存档 JSON
+├── ai/PoolAi.kt                # 三档 AI：几何候选 + 物理推演 + 走位/安全球 + 自由球摆放
+├── data/
+│   ├── CareerStats.kt          # 生涯战绩纯数据与 JSON
+│   ├── PoolStore.kt            # SharedPreferences：设置/生涯/自动存档
+│   └── SoundFx.kt              # SoundPool 封装（程序化 WAV）
+├── i18n/AppLocale.kt           # attachBaseContext 包装语言
+├── ui/
+│   ├── Theme.kt                # 配色、字体、Material3 主题
+│   ├── PoolUi.kt               # 不可变 UI 状态 GameUi/HomeUi/PoolUi → GL 快照
+│   ├── CommonUi.kt             # 对话框外壳、设置/规则/确认弹窗、球图标、notice 文案格式化
+│   ├── HomeScreen.kt           # 首页（模式/难度/生涯/设置/规则）
+│   ├── GameControls.kt         # HUD、玩家球组卡、提示条、控制面板、力度条、旋转盘、结算
+│   ├── GameScreen.kt           # 3D GL 挂载、菜单/记录/离开确认/重开确认、加载占位
+│   └── gl/
+│       ├── GlMath.kt           # 列主序矩阵、四元数→旋转矩阵
+│       ├── PoolCamera.kt       # 相机姿态/矩阵、屏幕→台面射线、CameraController、触摸手势
+│       ├── PoolMeshes.kt       # 球体、倒角盒、圆环、圆台、木框圆角顶轨、库边、袋口等网格
+│       ├── PoolTextures.kt     # 程序化贴图（台呢/木纹/地板/地毯/皮革/枫木/球面/阴影）
+│       ├── PoolSnapshot.kt     # GL 帧快照数据类
+│       ├── PoolGLView.kt       # GLSurfaceView + MSAA 4x 配置
+│       └── PoolRenderer.kt     # 着色器、灯光、阴影、球/球杆/辅助线/暗角渲染
+├── PoolViewModel.kt            # 对局循环、输入、AI 调度、音效、战绩、自动存档、调试钩子
+└── MainActivity.kt             # 单 Activity、edge-to-edge、前后台、debug 广播接收器
+```
+
+## 状态与数据流
+
+```text
+触摸/按钮 ──► PoolViewModel ──► PoolMatch.strike/confirmPlacement ...
+                    │                    │
+                    │                    ▼
+                    │             PoolWorld.step(1/480) × N
+                    │                    │ 物理事件（首碰/落袋/撞库/音效）
+                    │                    ▼
+                    │             PoolMatch.applyShotRules()
+                    │                    │
+                    ▼                    ▼
+              PoolUi(GameUi, HomeUi) ──► Compose HUD/面板/弹窗
+                    │
+                    └─ GameUi.toGlSnapshot() ──► PoolGLView.updateSnapshot() ──► GL 线程 onDrawFrame
+```
+
+- `PoolViewModel` 是唯一可变状态持有者；UI 只读 `State<PoolUi>` 并回调 VM 方法。
+- 对局循环：`viewModelScope` 常驻协程每 ~8ms 检查，前景且 `Phase.MOVING` 时把真实经过时间喂给 `PoolMatch.advance(dt)`（内部固定 480Hz 累加器）；每 ~16ms 发布一次 UI/GL 快照，保证球运动流畅。
+- AI 在 `Dispatchers.Default` 对 `match.deepCopy(silent=true)` 做规划与推演，主线程只做最终核对（`serial`/`shotCount`/阶段）并应用方案；切后台取消 AI 任务，回前台按存档重新规划。
+- 音效：物理层在 `collectSounds=true` 时写入 `PhysicsSound` 列表，VM 每帧 drain 并按强度排序最多播放 5 个；AI 推演副本 `collectSounds=false`。
+
+## 规则状态机（`PoolMatch`）
+
+- 阶段：`PLACE_CUE`（人类自由球）→ `AIM` → `MOVING` → 结算为 `PLACE_CUE`/`AIM`/`AI_THINKING`/`GAME_OVER`。
+- 玩家：`Players.HUMAN=0`、`Players.AI=1`；开球方固定为人类。
+- 物理事件：`firstHit`（母球第一颗碰到的球）、`pottedOrder`、`railAfterContact`、`railBalls`（不同目标球撞库集合）。
+- `applyShotRules(...)` 是可单测的规则核心（`internal`），负责：
+  - 人类/AI 开球有效性（至少 4 颗目标球撞库或有非 8 球落袋；开球 8 号落袋重摆）；开球后不分组；
+  - 开放球台：第一颗合法落袋的非 8 球决定组别；同时落两组时按落袋顺序第一颗；
+  - 已分组：先碰己方组（清组后先碰 8 号）；合法进己方球连击，否则换人；
+  - 犯规优先级：空杆 > 先碰错球 > 母球落袋 > 碰球后无球撞库/落袋（开球：母球落袋 > 开球无效）；犯规后对手全台自由球；
+  - 8 号：清组后合法打进胜；犯规时打进、提前打进、与己方最后一球同杆打进均判负；
+  - 自由练习：不判负、不换人、母球落袋重新放置、清台提示。
+- 每次结算把结构化 `Notice` 追加到 `log`（最多 120 条）并更新 `resultSeq`；文案在 UI 按当前语言格式化，不在引擎写死文本。
+
+## 自动存档
+
+- 键：`poolball_prefs/saved_game_v1`（JSON，`version=1`）。字段：mode、difficulty、seed、currentPlayer、humanGroup/aiGroup、breakDone、phase、ballInHand、kitchenOnly、placeX/Z、winner/winReason、shotCount、lastShotFoul、16 颗球的位置/四元数/落袋标记/袋号、log。
+- 落盘时机：
+  1. 新开/重开一局（PLACE_CUE）；
+  2. 确认放置母球进入 AIM；
+  3. 人类击球**之前**（因此球滚动中杀进程重开回到击球前）；
+  4. 每杆结算后的稳定阶段（AIM / PLACE_CUE / AI_THINKING）；若轮到 AI，恢复后由 VM 重新调用 `PoolAi.plan`（种子由 `seed/shotCount/分组/是否自由球` 决定，可复现同一杆）；
+  5. 结算 GAME_OVER 或主动离桌时清除。
+- 读档容错：缺字段/非法枚举/坏球数据回退默认值；`phase=MOVING` 归一为可继续稳定状态；母球不在台面且非自由球时自动转 PLACE_CUE；位置非法时重置建议点。测试见 `PoolMatchTest.jsonFromMovingOrMalformedStateRecoversSafely`。
+
+## 3D 渲染管线（`PoolRenderer`）
+
+1. 不透明阶段：地板 → 地毯 → 桌腿/裙板/底板 → 圆角木框顶轨 → 巧粉 → 台呢 → 库边 → 袋口法兰/黑洞/缝线皮革圈/黄铜内圈 → 顶轨瞄点 → 球（含落袋下沉）→ 球杆（瞄准/出杆动画）。
+2. 半透明阶段（深度测试开、深度写关）：地板/地毯上的球台投影（双层径向纹理）→ 球体接触阴影（宽柔 + 紧实双层）→ 顶点色动态网格（球杆投影、瞄准辅助线、假想球环、自由球光环）→ 自由球半透明预览球。
+3. 全屏暗角（`gl_VertexID` 全屏三角形）。
+4. 帧末判断：出杆动画未结束或落袋动画活跃时 `requestRender()` 自驱动。
+
+材质统一走一个 PBR 风格 shader：三点暖光（低垂、带衰减）、半球环境光、冷色补光、Blinn-Phong 主高光 + 清漆锐高光 + 宽柔高光晕、程序化环境反射（含台呢绿色反弹）、金属染色、雾化与高光肩部压缩。圆角顶轨网格由剖面沿长边挤出并封口，法线由相邻边平均；球体用四元数旋转矩阵 `T * R(q) * S(R)`。
+
+## 相机与交互
+
+- 默认 `yaw=180°`（母球端看向摆球端）、`pitch=37°`、`distance=5.05m`、`FOV_Y=38°`、目标点 `(-0.23, 0, 0)`（把球台略微上移，露出更多球杆与近端袋口）。
+- 屏幕→台面：用相机基向量重建射线，与 `y=BALL_R` 水平面求交；单指在 AIM 模式更新瞄准角、PLACE 模式移动自由球；双指拖动旋转、捏合缩放；ORBIT_ONLY 模式单指拖动带惯性、双击复位；右上角按钮带缓动复位。
+- 左下力度条、旋转盘均用 `awaitEachGesture { awaitFirstDown + drag }` 实现连续拖动（不依赖 Compose Slider 默认样式）。
+
+## 首页与设置
+
+- 首页：徽标、3D 球图标装饰、生涯战绩 4 项指标、模式卡（人机对战/自由练习）、难度三档（轻松/标准/高手，带说明文字）、开始按钮、规则/设置入口。
+- 设置弹窗：语言（跟随系统/English/简体中文）、音效开关、瞄准辅助线开关；修改语言后 `Activity.recreate()` 即时生效（VM 保留整局）。
+- 首页模式/难度修改立即写入偏好，进程重启后恢复。
+
+## 音效资源
+
+`tools/gen_sounds.py` 用 numpy 合成 7 个 16-bit 单声道 22050Hz WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_pocket / sfx_win / sfx_lose / sfx_ui_click`，放在 `res/raw/`。重新生成：`python3 tools/gen_sounds.py`。

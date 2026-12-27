@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.PoolBall" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#04100C</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:colorAccent">#EBCB83</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

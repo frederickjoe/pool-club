@@ -1,0 +1,99 @@
+# 3D 桌球（Pool Ball）
+
+一款纯离线 Android 3D 美式八球游戏：真实刚体物理（滑动/滚动摩擦、高杆/低杆/左右塞、球间摩擦投掷、库边旋转力矩、落袋）、OpenGL ES 3.0 写实球厅场景、可推演的三档 AI、完整八球规则与自由练习、生涯战绩、断点续玩与中英双语。
+
+包名：`com.hfq.poolball` · `minSdk 24` / `targetSdk 35` · `versionName 1.0`
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" width="240" alt="首页">
+  <img src="docs/screenshots/aim.jpg" width="240" alt="瞄准与辅助线">
+  <img src="docs/screenshots/orbit.jpg" width="240" alt="自由视角特写">
+</p>
+<p align="center">
+  <img src="docs/screenshots/ai_turn.jpg" width="240" alt="对手思考与球组">
+  <img src="docs/screenshots/game_over.jpg" width="240" alt="结算">
+  <img src="docs/screenshots/settings.jpg" width="240" alt="设置">
+</p>
+
+## 功能
+
+- **真实物理引擎**（纯 Kotlin，固定 480Hz 子步，独立于渲染与规则）：
+  - 刚体平动 + 三维角速度 + 四元数姿态；滑动摩擦把滑动转为纯滚动（中杆碰后保留 5/7 速度），随后进入滚动阻力阶段。
+  - **杆法旋转**：高杆（跟进）、低杆（回缩）、左右塞（撞库偏转 + 碰球投掷），偏心距超过 0.52R 自动限制；母球滚动与号码/红点旋转完全由物理角速度驱动。
+  - **球-球碰撞**：法向恢复系数 0.94；切向摩擦冲量产生真实的“投掷”和侧旋传递；位置修正避免穿模。
+  - **库边碰撞**：接触点高于球心（0.22R）产生旋转力矩；侧旋经切向摩擦改变反弹角，高低杆影响撞库后的滚动状态；开球/走位/翻袋均由同一物理计算。
+  - **落袋**：袋口捕获圆位于库边鼻线；沿库边滚入也会在碰库前落袋；开球 8 号落袋重摆。
+  - 详见 [`docs/physics.md`](docs/physics.md)。
+- **OpenGL ES 3.0 写实 3D 球台**（无第三方 3D 引擎）：
+  - 深色胡桃木球台：圆角牛鼻线脚顶轨、倒角裙板/桌腿柱头柱脚、清漆高光与环境反射、青铜+黄铜+缝线皮革袋口、珍珠贝菱形瞄点、蓝色巧粉。
+  - 三点低垂暖色顶灯 + 冷色补光 + 半球环境光 + 菲涅尔/金属/清漆高光 + 程序化球厅环境反射 + 远处雾化 + 镜头暗角。
+  - 2048 级程序化贴图：台呢织纹/库边阴影/袋口暗晕/巧粉痕、深色胡桃木、宽板地板、东方地毯、缝线皮革、枫木球杆、16 张球面号码贴图。
+  - 高细分球体（48×32，768×384 球面贴图）；落袋下沉动画；球体双层接触阴影与球台地面投影；球杆监视/出杆/收杆动画与柔和投影。
+  - 单指瞄准/放球，双指旋转与捏合缩放，双击/按钮复位视角；MSAA 4x。
+- **美式八球完整规则**：开球、开放球台、选组、连击/换人、自由球、母球落袋、空杆、先碰错球、碰球后无球撞库/落袋、开球无效、8 号提前落袋、8 号与己方最后一球同杆、犯规时打进 8 号、开球 8 号重摆；自由练习模式不计胜负、不换人。
+- **三档 AI**：几何候选 → 真实物理推演验证 → 走位/安全球评分；轻松档不推演且带明显误差，标准档推演候选，高手档多杆法/力度重试并按下一杆机会择优；详见 [`docs/ai.md`](docs/ai.md)。
+- **操作**：单指在台面拖动瞄准（实时假想球、目标球线、母球分离线、反弹预览，非法目标变红）；底部力度滑杆、母球旋转盘（拖红点）、±微调、击球按钮；自由球拖动全息母球后确认放置。
+- **界面**：首页生涯战绩与模式/难度选择、规则弹窗、设置（跟随系统/English/简体中文、音效、瞄准辅助线）；对局 HUD 显示回合、双方球组与剩余球、球在滚动/对手思考状态、事件提示条；菜单含对局记录、规则、设置、重新开球、返回大厅；胜负结算页。
+- **本地持久化**：自动存档 `saved_game_v1`（AIM/自由球/AI 思考等稳定阶段实时落盘；杀进程可恢复整局与日志/球组/自由球状态）；出杆前保存稳定局面，球滚动中杀进程重开回到击球前。主动离桌清档。
+- **生涯战绩**：对局、胜率、进球、犯规、当前/最高连胜、八球获胜；仅统计人机对战，自由练习不计入。
+- **程序化音效**：击球、球碰球、撞库、落袋、胜负、UI 点击（`tools/gen_sounds.py` 合成，无外部素材）。
+- **中英双语**：默认跟随系统；应用内切换立即重建生效；文案全部走资源，带占位符一致性测试。
+
+## 操作说明
+
+| 场景 | 操作 |
+|---|---|
+| 瞄准 | 单指在台面拖动/点击，母球朝触点方向瞄准；`− / +` 每次微调 0.3° |
+| 力度 | 拖动底部力度条（4% ~ 100%） |
+| 旋转 | 在母球旋转盘上点击/拖动红点（高/低杆、左/右塞） |
+| 击球 | 点击「击球」 |
+| 自由球 | 单指拖动台面上的半透明母球到合法位置，点击「确认放置」 |
+| 视角 | 双指拖动旋转、捏合缩放；瞄准阶段也可双指操作；右上角按钮复位视角；非瞄准阶段双击台面复位 |
+| 菜单 | 右上角菜单：对局记录 / 玩法说明 / 设置 / 重新开球 / 返回大厅 |
+
+## 构建与测试
+
+环境（本机路径按实际设置，不要写死入库）：
+
+```bash
+export JAVA_HOME=~/tools/jdk17
+export ANDROID_HOME=~/Android/Sdk
+export GRADLE=~/tools/gradle-8.9/bin/gradle
+export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
+```
+
+```bash
+# 55 个 JVM 单元测试（物理、规则、AI、自对弈、战绩、中英文资源）
+$GRADLE -p . testDebugUnitTest --console=plain
+
+# Debug APK
+JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME $GRADLE -p . assembleDebug --console=plain
+
+# Release APK（未签名）
+$GRADLE -p . assembleRelease --console=plain
+```
+
+产物：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release-unsigned.apk`。
+
+Release 侧载签名（使用本机 debug keystore，仅用于分享安装，非上架签名）：
+
+```bash
+cd app/build/outputs/apk/release
+$BUILD_TOOLS/zipalign -f -p 4 app-release-unsigned.apk app-release-aligned.apk
+$BUILD_TOOLS/apksigner sign --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey \
+  --ks-pass pass:android --key-pass pass:android --out PoolBall-1.0.apk app-release-aligned.apk
+$BUILD_TOOLS/apksigner verify --verbose PoolBall-1.0.apk | head -3
+```
+
+## 文档
+
+- [`docs/architecture.md`](docs/architecture.md)：代码地图、状态流、存档结构、GL 分层
+- [`docs/physics.md`](docs/physics.md)：物理模型、参数与验证要点
+- [`docs/ai.md`](docs/ai.md)：三档 AI 候选/推演/安全球策略与结果
+- [`docs/testing.md`](docs/testing.md)：单元测试清单、模拟器/真机验收、调试广播
+- [`i18n.md`](i18n.md)：中英文资源与新增语言步骤
+- [`AGENTS.md`](AGENTS.md)：给后续开发者的约束与完成定义
+
+## 许可
+
+Apache License 2.0，见 [LICENSE](LICENSE)。

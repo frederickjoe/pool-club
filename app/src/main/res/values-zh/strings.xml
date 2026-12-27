@@ -1,0 +1,178 @@
+<resources>
+    <string name="app_name">3D 桌球</string>
+
+    <!-- common -->
+    <string name="common_close">关闭</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">确认</string>
+    <string name="common_back">返回</string>
+    <string name="cd_settings">设置</string>
+    <string name="cd_close">关闭</string>
+    <string name="cd_back">返回大厅</string>
+    <string name="cd_menu">对局菜单</string>
+    <string name="cd_reset_camera">重置视角</string>
+    <string name="cd_spin_pad">母球旋转控制</string>
+    <string name="cd_power_slider">击球力度</string>
+    <string name="cd_aim_left">向左微调瞄准</string>
+    <string name="cd_aim_right">向右微调瞄准</string>
+    <string name="cd_language">选择语言</string>
+
+    <!-- home -->
+    <string name="home_badge">离线 · 真实物理</string>
+    <string name="home_title">3D 桌球</string>
+    <string name="home_subtitle">真实物理美式八球 · 指尖上的球台</string>
+    <string name="home_career_title">生涯战绩</string>
+    <string name="home_stat_games">对局</string>
+    <string name="home_stat_win_rate">胜率</string>
+    <string name="home_stat_potted">进球</string>
+    <string name="home_stat_streak">最高连胜</string>
+    <string name="home_mode_title">对局模式</string>
+    <string name="home_mode_match">人机对战</string>
+    <string name="home_mode_match_desc">美式八球 · 完整规则与犯规</string>
+    <string name="home_mode_practice">自由练习</string>
+    <string name="home_mode_practice_desc">无胜负压力 · 随意练球</string>
+    <string name="home_difficulty_title">对手难度</string>
+    <string name="difficulty_easy">轻松</string>
+    <string name="difficulty_normal">标准</string>
+    <string name="difficulty_hard">高手</string>
+    <string name="difficulty_easy_desc">瞄准松散、失误较多，适合热身</string>
+    <string name="difficulty_normal_desc">稳定进球，会做安全球</string>
+    <string name="difficulty_hard_desc">逐杆物理推演，走位精准</string>
+    <string name="home_start_match">开始对局</string>
+    <string name="home_start_practice">开始练习</string>
+    <string name="home_rules">玩法说明</string>
+    <string name="home_settings">设置</string>
+    <string name="home_footer">纯本地离线 · 无需网络</string>
+    <string name="home_eight_ball_label">8 号球</string>
+    <string name="loading_table">正在摆放球台…</string>
+
+    <!-- settings -->
+    <string name="settings_title">设置</string>
+    <string name="settings_language">语言</string>
+    <string name="settings_language_system">跟随系统</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_zh">简体中文</string>
+    <string name="settings_sound">音效</string>
+    <string name="settings_sound_desc">击球、碰撞、撞库与落袋音效</string>
+    <string name="settings_guide">瞄准辅助线</string>
+    <string name="settings_guide_desc">显示假想球、目标球线路与反弹预览</string>
+
+    <!-- rules -->
+    <string name="rules_title">玩法说明</string>
+    <string name="rules_goal_title">获胜目标</string>
+    <string name="rules_goal_body">双方共用 15 颗目标球和 1 颗母球。先将己方球组（全色 1–7 或花色 9–15）的 7 颗球全部合法打进，再合法打进 8 号球的一方获胜。\n\n开球后球台处于开放状态，之后第一杆合法打进的非 8 号球决定你的球组。</string>
+    <string name="rules_controls_title">操作方式</string>
+    <string name="rules_controls_body">• 单指在台面拖动瞄准：母球朝你触碰的台面位置击出。\n• 拖动力度条、在母球旋转盘上点选击球点，然后点击「击球」。\n• 双指拖动旋转视角，双指捏合缩放；右上角按钮可重置视角。\n• 自由球：拖动台面上的半透明母球到合法位置，再点击确认放置。\n• 用击球按钮左侧的 − / + 按钮微调瞄准方向。</string>
+    <string name="rules_fouls_title">犯规与自由球</string>
+    <string name="rules_fouls_body">击球后必须有球落袋，或有任意球碰到库边，否则犯规。常见犯规：\n• 母球落袋（摔袋）\n• 空杆或先碰到非目标球\n• 碰球后无球撞库且无球落袋\n• 开球无效（没有进球且撞库的目标球不足 4 颗）\n\n犯规后对手获得全台自由球。提前打进 8 号球、将 8 号球与己方最后一颗球同杆打进，或在犯规时打进 8 号球，均判负。开球时 8 号球落袋会重新摆放，不判负。</string>
+    <string name="rules_spin_title">旋转与物理</string>
+    <string name="rules_spin_body">物理引擎模拟滑动摩擦与滚动阻力、杆尖偏心击球、球与球之间的摩擦投掷，以及接触点高于球心的库边反弹。\n\n• 高杆：母球碰球后继续向前跟进。\n• 低杆：母球碰球后回缩。\n• 左右塞：改变撞库反弹角度，并在碰球时使目标球产生投掷偏移。\n• 旋转、投掷与反弹全部由角速度真实计算——你看到的滚动就是物理使用的滚动。</string>
+
+    <!-- HUD -->
+    <string name="hud_turn_you">你的回合</string>
+    <string name="hud_turn_ai">对手回合</string>
+    <string name="hud_turn_thinking">对手思考中</string>
+    <string name="hud_turn_moving">球在滚动</string>
+    <string name="hud_turn_over">对局结束</string>
+    <string name="hud_you">你</string>
+    <string name="hud_ai">对手</string>
+    <string name="hud_practice">自由练习</string>
+    <string name="hud_group_open">未分组</string>
+    <string name="hud_group_solids">全色球</string>
+    <string name="hud_group_stripes">花色球</string>
+    <string name="hud_group_eight">8 号球</string>
+    <string name="hud_cleared">已清空</string>
+    <string name="hud_practice_potted">已进球 %1$d / 15</string>
+    <string name="hud_player_you">你</string>
+    <string name="hud_player_ai">对手</string>
+    <string name="hud_ai_thinking_short">思考中…</string>
+
+    <!-- controls -->
+    <string name="ctrl_power">力度</string>
+    <string name="ctrl_spin">旋转</string>
+    <string name="ctrl_spin_center">中杆</string>
+    <string name="ctrl_spin_top">高杆</string>
+    <string name="ctrl_spin_back">低杆</string>
+    <string name="ctrl_spin_right">右塞</string>
+    <string name="ctrl_spin_left">左塞</string>
+    <string name="ctrl_spin_top_right">高杆 · 右塞</string>
+    <string name="ctrl_spin_top_left">高杆 · 左塞</string>
+    <string name="ctrl_spin_back_right">低杆 · 右塞</string>
+    <string name="ctrl_spin_back_left">低杆 · 左塞</string>
+    <string name="ctrl_aim_fine">瞄准微调</string>
+    <string name="ctrl_aim_left">向左</string>
+    <string name="ctrl_aim_right">向右</string>
+    <string name="ctrl_shoot">击球</string>
+    <string name="ctrl_confirm_place">确认放置</string>
+    <string name="ctrl_place_hint">拖动母球到台面合适位置，再确认放置</string>
+    <string name="ctrl_place_hint_kitchen">开球：母球需放在开球线后方</string>
+    <string name="ctrl_place_invalid">位置不可放置：请避开袋口和其他球</string>
+    <string name="ctrl_aim_hint">在台面拖动瞄准 · 双指旋转视角</string>
+    <string name="ctrl_aim_hint_illegal">当前线路先碰到的不是合法目标球</string>
+    <string name="ctrl_target_label">目标：%1$s</string>
+    <string name="ctrl_target_any">任意目标球</string>
+    <string name="ctrl_moving">球在滚动…</string>
+    <string name="ctrl_moving_sub">碰撞、摩擦与旋转实时计算中</string>
+    <string name="ctrl_ai_thinking">对手思考中…</string>
+    <string name="ctrl_ai_sub_easy">正在规划击球（轻松）</string>
+    <string name="ctrl_ai_sub_normal">正在规划击球（标准）</string>
+    <string name="ctrl_ai_sub_hard">正在逐杆推演（高手）</string>
+
+    <!-- notices / banner / log -->
+    <string name="player_you">你</string>
+    <string name="player_ai">对手</string>
+    <string name="notice_pot">%1$s打进 %2$d 号球</string>
+    <string name="notice_foul_scratch">%1$s犯规：母球落袋</string>
+    <string name="notice_foul_illegal_break">%1$s犯规：开球无效（撞库不足 4 球且无进球）</string>
+    <string name="notice_foul_no_hit">%1$s犯规：空杆，未碰到目标球</string>
+    <string name="notice_foul_wrong_first">%1$s犯规：先碰到了非目标球</string>
+    <string name="notice_foul_no_rail">%1$s犯规：碰球后无球撞库或落袋</string>
+    <string name="notice_break_eight_respot">开球时 8 号球落袋，已重新摆放</string>
+    <string name="notice_continue">%1$s继续击球</string>
+    <string name="notice_turn_passes">轮到%1$s击球</string>
+    <string name="notice_ball_in_hand">%1$s获得自由球</string>
+    <string name="notice_group_assigned">%1$s选择%2$s</string>
+    <string name="notice_win_eight">%1$s打进 8 号球，获胜！</string>
+    <string name="notice_lose_early_eight">%1$s提前打进 8 号球，判负</string>
+    <string name="notice_lose_eight_with_last">%1$s将 8 号球与己方最后一球同杆打进，判负</string>
+    <string name="notice_lose_eight_on_foul">%1$s犯规同时打进 8 号球，判负</string>
+    <string name="notice_practice_scratch">母球落袋，重新放置母球</string>
+    <string name="notice_practice_continue">继续练习，调整下一杆</string>
+    <string name="notice_practice_cleared">全部目标球已清台！可在菜单中重新开球</string>
+
+    <!-- game over -->
+    <string name="over_win">你赢了！</string>
+    <string name="over_lose">对手获胜</string>
+    <string name="over_reason_legal_you">你清完己方球组后合法打进 8 号球。</string>
+    <string name="over_reason_legal_ai">对手清完球组后合法打进 8 号球。</string>
+    <string name="over_reason_early_you">你在清完己方球组前提前打进 8 号球。</string>
+    <string name="over_reason_early_ai">对手提前打进 8 号球。</string>
+    <string name="over_reason_last_you">你将 8 号球与己方最后一颗球同杆打进。</string>
+    <string name="over_reason_last_ai">对手将 8 号球与最后一颗球同杆打进。</string>
+    <string name="over_reason_foul_you">你在犯规的同时打进了 8 号球。</string>
+    <string name="over_reason_foul_ai">对手犯规的同时打进 8 号球。</string>
+    <string name="over_shots">本局击球：%1$d 杆</string>
+    <string name="over_potted">本局进球：%1$d 颗</string>
+    <string name="over_play_again">再来一局</string>
+    <string name="over_home">返回大厅</string>
+
+    <!-- menu / dialogs -->
+    <string name="menu_title">对局菜单</string>
+    <string name="menu_resume">继续游戏</string>
+    <string name="menu_log">对局记录</string>
+    <string name="menu_rules">玩法说明</string>
+    <string name="menu_settings">设置</string>
+    <string name="menu_rerack">重新开球</string>
+    <string name="menu_leave">返回大厅</string>
+    <string name="menu_rerack_confirm_title">重新开球？</string>
+    <string name="menu_rerack_confirm_body">当前对局将重新开始。</string>
+    <string name="leave_title">离开对局？</string>
+    <string name="leave_body">当前对局进度会被清除。</string>
+    <string name="leave_confirm">离开</string>
+    <string name="leave_cancel">继续游戏</string>
+    <string name="log_title">对局记录</string>
+    <string name="log_empty">还没有击球记录。</string>
+
+    <!-- ball numbers for content descriptions -->
+    <string name="ball_number">%1$d 号球</string>
+</resources>

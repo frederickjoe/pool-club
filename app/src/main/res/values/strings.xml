@@ -1,0 +1,178 @@
+<resources>
+    <string name="app_name">3D Pool</string>
+
+    <!-- common -->
+    <string name="common_close">Close</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_confirm">Confirm</string>
+    <string name="common_back">Back</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_back">Back to home</string>
+    <string name="cd_menu">Game menu</string>
+    <string name="cd_reset_camera">Reset camera</string>
+    <string name="cd_spin_pad">Cue ball spin control</string>
+    <string name="cd_power_slider">Shot power</string>
+    <string name="cd_aim_left">Aim slightly left</string>
+    <string name="cd_aim_right">Aim slightly right</string>
+    <string name="cd_language">Choose language</string>
+
+    <!-- home -->
+    <string name="home_badge">OFFLINE · REAL PHYSICS</string>
+    <string name="home_title">3D POOL</string>
+    <string name="home_subtitle">Realistic 8-ball physics, in your pocket</string>
+    <string name="home_career_title">Career</string>
+    <string name="home_stat_games">Games</string>
+    <string name="home_stat_win_rate">Win rate</string>
+    <string name="home_stat_potted">Potted</string>
+    <string name="home_stat_streak">Best streak</string>
+    <string name="home_mode_title">Game mode</string>
+    <string name="home_mode_match">Vs AI</string>
+    <string name="home_mode_match_desc">8-ball · full rules and fouls</string>
+    <string name="home_mode_practice">Free play</string>
+    <string name="home_mode_practice_desc">No rules, just pot and practice</string>
+    <string name="home_difficulty_title">AI difficulty</string>
+    <string name="difficulty_easy">Easy</string>
+    <string name="difficulty_normal">Standard</string>
+    <string name="difficulty_hard">Hard</string>
+    <string name="difficulty_easy_desc">Loose aim and frequent misses — good for warming up</string>
+    <string name="difficulty_normal_desc">Solid potting and sensible safety play</string>
+    <string name="difficulty_hard_desc">Simulates every shot; strong position play</string>
+    <string name="home_start_match">Start match</string>
+    <string name="home_start_practice">Start practice</string>
+    <string name="home_rules">How to play</string>
+    <string name="home_settings">Settings</string>
+    <string name="home_footer">Local only · No network needed</string>
+    <string name="home_eight_ball_label">8-BALL</string>
+    <string name="loading_table">Setting the table…</string>
+
+    <!-- settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">Follow system</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_zh">简体中文</string>
+    <string name="settings_sound">Sound effects</string>
+    <string name="settings_sound_desc">Cue strikes, ball clicks, cushions and pockets</string>
+    <string name="settings_guide">Aim guideline</string>
+    <string name="settings_guide_desc">Show ghost ball, target line and rebound preview</string>
+
+    <!-- rules -->
+    <string name="rules_title">How to play</string>
+    <string name="rules_goal_title">Goal</string>
+    <string name="rules_goal_body">Two players share 15 object balls and the cue ball. The first player to legally pocket all seven balls of their group (solids 1–7 or stripes 9–15) and then the 8-ball wins.\n\nThe table is open after the break. The first non-8 ball pocketed on a legal shot decides your group.</string>
+    <string name="rules_controls_title">Controls</string>
+    <string name="rules_controls_body">• Drag one finger on the felt to aim: the cue ball aims toward the point you touch.\n• Drag the power bar, set spin on the cue-ball pad, then tap Shoot.\n• Two fingers drag to orbit the camera; pinch to zoom. Use the reset-view button to return to the default angle.\n• Ball in hand: drag the ghost cue ball to a legal spot, then confirm.\n• Fine-tune your aim with the − and + buttons next to the Shoot button.</string>
+    <string name="rules_fouls_title">Fouls &amp; ball in hand</string>
+    <string name="rules_fouls_body">After you strike, either a ball must be pocketed or any ball must reach a cushion. Fouls include:\n• cue ball pocketed (scratch)\n• hitting no ball or the wrong group first\n• no cushion or pocket after contact\n• an illegal break (no pot and fewer than four object balls to rails)\n\nAfter a foul your opponent gets ball in hand anywhere on the table. Pocketing the 8-ball early — or together with your last group ball, or on a foul — loses the game. The 8-ball pocketed on the break is re-spotted.</string>
+    <string name="rules_spin_title">Spin &amp; physics</string>
+    <string name="rules_spin_body">The simulation models sliding and rolling friction, cue-tip offset, ball-to-ball throw, and cushion rebound with a contact point above center.\n\n• Top spin (follow): the cue ball keeps moving forward after contact.\n• Back spin (draw): the cue ball comes back.\n• Side spin (English): changes cushion angles and throws object balls.\n• Spin, throw and rail rebound are all computed from angular velocity — what you see rolling is what the physics uses.</string>
+
+    <!-- HUD -->
+    <string name="hud_turn_you">YOUR TURN</string>
+    <string name="hud_turn_ai">OPPONENT</string>
+    <string name="hud_turn_thinking">THINKING…</string>
+    <string name="hud_turn_moving">IN MOTION</string>
+    <string name="hud_turn_over">GAME OVER</string>
+    <string name="hud_you">You</string>
+    <string name="hud_ai">Opponent</string>
+    <string name="hud_practice">Free play</string>
+    <string name="hud_group_open">Open table</string>
+    <string name="hud_group_solids">Solids</string>
+    <string name="hud_group_stripes">Stripes</string>
+    <string name="hud_group_eight">8-ball</string>
+    <string name="hud_cleared">Cleared</string>
+    <string name="hud_practice_potted">Potted %1$d / 15</string>
+    <string name="hud_player_you">You</string>
+    <string name="hud_player_ai">Opponent</string>
+    <string name="hud_ai_thinking_short">Thinking…</string>
+
+    <!-- controls -->
+    <string name="ctrl_power">Power</string>
+    <string name="ctrl_spin">Spin</string>
+    <string name="ctrl_spin_center">Center</string>
+    <string name="ctrl_spin_top">Top spin</string>
+    <string name="ctrl_spin_back">Back spin</string>
+    <string name="ctrl_spin_right">Right english</string>
+    <string name="ctrl_spin_left">Left english</string>
+    <string name="ctrl_spin_top_right">Top · Right</string>
+    <string name="ctrl_spin_top_left">Top · Left</string>
+    <string name="ctrl_spin_back_right">Back · Right</string>
+    <string name="ctrl_spin_back_left">Back · Left</string>
+    <string name="ctrl_aim_fine">Fine aim</string>
+    <string name="ctrl_aim_left">Aim left</string>
+    <string name="ctrl_aim_right">Aim right</string>
+    <string name="ctrl_shoot">Shoot</string>
+    <string name="ctrl_confirm_place">Place cue ball</string>
+    <string name="ctrl_place_hint">Drag the cue ball onto the table, then confirm</string>
+    <string name="ctrl_place_hint_kitchen">Break: place the cue ball behind the head string</string>
+    <string name="ctrl_place_invalid">Invalid spot — keep clear of pockets and other balls</string>
+    <string name="ctrl_aim_hint">Drag on the table to aim · two fingers to orbit</string>
+    <string name="ctrl_aim_hint_illegal">This line hits an illegal ball first</string>
+    <string name="ctrl_target_label">Target: %1$s</string>
+    <string name="ctrl_target_any">Any object ball</string>
+    <string name="ctrl_moving">Balls rolling…</string>
+    <string name="ctrl_moving_sub">Collisions, friction and spin simulated in real time</string>
+    <string name="ctrl_ai_thinking">Opponent is thinking…</string>
+    <string name="ctrl_ai_sub_easy">Planning a shot (Easy)</string>
+    <string name="ctrl_ai_sub_normal">Planning a shot (Standard)</string>
+    <string name="ctrl_ai_sub_hard">Simulating shots (Hard)</string>
+
+    <!-- notices / banner / log -->
+    <string name="player_you">You</string>
+    <string name="player_ai">Opponent</string>
+    <string name="notice_pot">%1$s potted the %2$d ball</string>
+    <string name="notice_foul_scratch">%1$s fouled: cue ball pocketed</string>
+    <string name="notice_foul_illegal_break">%1$s fouled: illegal break</string>
+    <string name="notice_foul_no_hit">%1$s fouled: no object ball hit</string>
+    <string name="notice_foul_wrong_first">%1$s fouled: wrong ball hit first</string>
+    <string name="notice_foul_no_rail">%1$s fouled: no rail or pocket after contact</string>
+    <string name="notice_break_eight_respot">8-ball pocketed on the break — re-spotted</string>
+    <string name="notice_continue">%1$s continues shooting</string>
+    <string name="notice_turn_passes">%1$s to shoot</string>
+    <string name="notice_ball_in_hand">%1$s gets ball in hand</string>
+    <string name="notice_group_assigned">%1$s takes %2$s</string>
+    <string name="notice_win_eight">%1$s pots the 8-ball and wins!</string>
+    <string name="notice_lose_early_eight">%1$s pots the 8-ball too early and loses</string>
+    <string name="notice_lose_eight_with_last">%1$s pots the 8-ball with the last group ball and loses</string>
+    <string name="notice_lose_eight_on_foul">%1$s pockets the 8-ball on a foul and loses</string>
+    <string name="notice_practice_scratch">Cue ball pocketed — place it again</string>
+    <string name="notice_practice_continue">Keep practicing — line up the next shot</string>
+    <string name="notice_practice_cleared">Table cleared! Re-rack from the menu</string>
+
+    <!-- game over -->
+    <string name="over_win">You win!</string>
+    <string name="over_lose">Opponent wins</string>
+    <string name="over_reason_legal_you">You cleared your group and pocketed the 8-ball.</string>
+    <string name="over_reason_legal_ai">Opponent cleared their group and pocketed the 8-ball.</string>
+    <string name="over_reason_early_you">You pocketed the 8-ball before clearing your group.</string>
+    <string name="over_reason_early_ai">Opponent pocketed the 8-ball too early.</string>
+    <string name="over_reason_last_you">You pocketed the 8-ball on the same shot as your last group ball.</string>
+    <string name="over_reason_last_ai">Opponent pocketed the 8-ball with their last group ball.</string>
+    <string name="over_reason_foul_you">You pocketed the 8-ball on a foul.</string>
+    <string name="over_reason_foul_ai">Opponent pocketed the 8-ball on a foul.</string>
+    <string name="over_shots">Shots this game: %1$d</string>
+    <string name="over_potted">Balls potted: %1$d</string>
+    <string name="over_play_again">Play again</string>
+    <string name="over_home">Back to home</string>
+
+    <!-- menu / dialogs -->
+    <string name="menu_title">Game menu</string>
+    <string name="menu_resume">Resume</string>
+    <string name="menu_log">Match log</string>
+    <string name="menu_rules">How to play</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_rerack">Re-rack table</string>
+    <string name="menu_leave">Back to home</string>
+    <string name="menu_rerack_confirm_title">Re-rack?</string>
+    <string name="menu_rerack_confirm_body">The current game will be restarted.</string>
+    <string name="leave_title">Leave the game?</string>
+    <string name="leave_body">Your current progress will be cleared.</string>
+    <string name="leave_confirm">Leave</string>
+    <string name="leave_cancel">Keep playing</string>
+    <string name="log_title">Match log</string>
+    <string name="log_empty">No shots yet.</string>
+
+    <!-- ball numbers for content descriptions -->
+    <string name="ball_number">Ball %1$d</string>
+</resources>

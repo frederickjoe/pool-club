@@ -1,0 +1,1235 @@
+package com.hfq.poolball.ui.gl
+
+import android.content.Context
+import android.graphics.Typeface
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import androidx.core.content.res.ResourcesCompat
+import com.hfq.poolball.R
+import com.hfq.poolball.physics.PoolSpec
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+
+private class GlProgram(val id: Int) {
+    private val locations = HashMap<String, Int>()
+
+    fun use() {
+        GLES30.glUseProgram(id)
+    }
+
+    fun loc(name: String): Int = locations.getOrPut(name) { GLES30.glGetUniformLocation(id, name) }
+
+    fun setInt(name: String, value: Int) {
+        val l = loc(name)
+        if (l >= 0) GLES30.glUniform1i(l, value)
+    }
+
+    fun setFloat(name: String, value: Float) {
+        val l = loc(name)
+        if (l >= 0) GLES30.glUniform1f(l, value)
+    }
+
+    fun setVec2(name: String, x: Float, y: Float) {
+        val l = loc(name)
+        if (l >= 0) GLES30.glUniform2f(l, x, y)
+    }
+
+    fun setVec3(name: String, x: Float, y: Float, z: Float) {
+        val l = loc(name)
+        if (l >= 0) GLES30.glUniform3f(l, x, y, z)
+    }
+
+    fun setVec4(name: String, x: Float, y: Float, z: Float, w: Float) {
+        val l = loc(name)
+        if (l >= 0) GLES30.glUniform4f(l, x, y, z, w)
+    }
+
+    fun setMat4(name: String, m: FloatArray) {
+        val l = loc(name)
+        if (l >= 0) GLES30.glUniformMatrix4fv(l, 1, false, m, 0)
+    }
+
+    companion object {
+        fun compile(vertexSrc: String, fragmentSrc: String, label: String, attrs: List<Pair<Int, String>>): GlProgram {
+            val vs = compileShader(GLES30.GL_VERTEX_SHADER, vertexSrc, "$label.vert")
+            val fs = compileShader(GLES30.GL_FRAGMENT_SHADER, fragmentSrc, "$label.frag")
+            val program = GLES30.glCreateProgram()
+            GLES30.glAttachShader(program, vs)
+            GLES30.glAttachShader(program, fs)
+            for ((location, name) in attrs) GLES30.glBindAttribLocation(program, location, name)
+            GLES30.glLinkProgram(program)
+            val status = IntArray(1)
+            GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, status, 0)
+            if (status[0] == 0) {
+                val log = GLES30.glGetProgramInfoLog(program)
+                GLES30.glDeleteProgram(program)
+                GLES30.glDeleteShader(vs)
+                GLES30.glDeleteShader(fs)
+                throw RuntimeException("GL program link failed ($label): $log")
+            }
+            GLES30.glDeleteShader(vs)
+            GLES30.glDeleteShader(fs)
+            return GlProgram(program)
+        }
+
+        private fun compileShader(type: Int, src: String, label: String): Int {
+            val shader = GLES30.glCreateShader(type)
+            GLES30.glShaderSource(shader, src)
+            GLES30.glCompileShader(shader)
+            val status = IntArray(1)
+            GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
+            if (status[0] == 0) {
+                val log = GLES30.glGetShaderInfoLog(shader)
+                GLES30.glDeleteShader(shader)
+                throw RuntimeException("GL shader compile failed ($label): $log")
+            }
+            return shader
+        }
+    }
+}
+
+private class GlMesh(val vao: Int, val vbo: Int, val ebo: Int, val indexCount: Int)
+
+/** 顶点色动态网格（辅助线/阴影线/光环），pos3 + rgba4。 */
+private class ColorBuilder(capacity: Int = 32768) {
+    var data: FloatArray = FloatArray(capacity)
+        private set
+    var count: Int = 0
+        private set
+
+    fun clear() {
+        count = 0
+    }
+
+    private fun ensure(extra: Int) {
+        if (count + extra > data.size) {
+            data = data.copyOf(maxOf(data.size * 2, count + extra))
+        }
+    }
+
+    fun vertex(x: Float, y: Float, z: Float, col: FloatArray) {
+        ensure(7)
+        val d = data
+        var i = count
+        d[i++] = x; d[i++] = y; d[i++] = z
+        d[i++] = col[0]; d[i++] = col[1]; d[i++] = col[2]; d[i++] = col[3]
+        count = i
+    }
+
+    fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float, col: FloatArray) {
+        vertex(ax, ay, az, col); vertex(bx, by, bz, col); vertex(cx, cy, cz, col)
+    }
+
+    fun quad(
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float,
+        cx: Float, cy: Float, cz: Float, dx: Float, dy: Float, dz: Float, col: FloatArray,
+    ) {
+        tri(ax, ay, az, bx, by, bz, cx, cy, cz, col)
+        tri(ax, ay, az, cx, cy, cz, dx, dy, dz, col)
+    }
+
+    fun line(x0: Float, z0: Float, x1: Float, z1: Float, y: Float, width: Float, col: FloatArray) {
+        val vx = x1 - x0
+        val vz = z1 - z0
+        val len = hypot(vx, vz)
+        if (len < 1e-5f) return
+        val nx = -vz / len * width * 0.5f
+        val nz = vx / len * width * 0.5f
+        quad(
+            x0 + nx, y, z0 + nz,
+            x1 + nx, y, z1 + nz,
+            x1 - nx, y, z1 - nz,
+            x0 - nx, y, z0 - nz,
+            col,
+        )
+    }
+
+    fun dashedLine(
+        ox: Float, oz: Float, dx: Float, dz: Float, length: Float, y: Float,
+        width: Float, dash: Float, gap: Float, col: FloatArray,
+    ) {
+        if (length <= 0f) return
+        var s = 0f
+        while (s < length) {
+            val e = min(length, s + dash)
+            line(ox + dx * s, oz + dz * s, ox + dx * e, oz + dz * e, y, width, col)
+            s += dash + gap
+        }
+    }
+
+    fun ring(cx: Float, cz: Float, radius: Float, thickness: Float, y: Float, col: FloatArray) {
+        val segs = 48
+        val ro = radius + thickness * 0.5f
+        val ri = radius - thickness * 0.5f
+        for (i in 0 until segs) {
+            val a0 = 2.0 * Math.PI * i / segs
+            val a1 = 2.0 * Math.PI * (i + 1) / segs
+            val c0 = cos(a0).toFloat(); val s0 = sin(a0).toFloat()
+            val c1 = cos(a1).toFloat(); val s1 = sin(a1).toFloat()
+            quad(
+                cx + ro * c0, y, cz + ro * s0,
+                cx + ro * c1, y, cz + ro * s1,
+                cx + ri * c1, y, cz + ri * s1,
+                cx + ri * c0, y, cz + ri * s0,
+                col,
+            )
+        }
+    }
+}
+
+/**
+ * 3D 球台渲染器（OpenGL ES 3.0，照片风格）：
+ * - 深色胡桃木球台 + 倒角/铜质袋口/珍珠贝瞄点 + 锦标赛台呢
+ * - 16 颗高细分球体：PBR 风格环境反射 + 清漆高光 + 四元数真实旋转
+ * - 三点暖色顶灯 + 半球环境光 + 菲涅尔 + 金属反射 + 柔边接触/落袋/球台阴影
+ * - 真实球杆（出杆/收杆动画）、瞄准辅助线、自由球全息预览
+ */
+class PoolRenderer(
+    private val context: Context,
+    private val camera: CameraController,
+) : GLSurfaceView.Renderer {
+    @Volatile
+    var latestSnapshot: PoolSnapshot? = null
+
+    @Volatile
+    var requestRender: (() -> Unit)? = null
+
+    /** 首帧绘制完成后回调一次（用于关闭加载遮罩）。在 GL 线程触发。 */
+    @Volatile
+    var onFirstFrame: (() -> Unit)? = null
+    private var firstFrameReported = false
+
+    private var ready = false
+    private var viewW = 1
+    private var viewH = 1
+
+    private lateinit var litProg: GlProgram
+    private lateinit var unlitProg: GlProgram
+    private lateinit var colorProg: GlProgram
+    private lateinit var vignetteProg: GlProgram
+
+    private lateinit var sphere: GlMesh
+    private lateinit var torus: GlMesh
+    private lateinit var torusBrass: GlMesh
+    private lateinit var plane: GlMesh
+    private lateinit var disc: GlMesh
+    private lateinit var cushions: GlMesh
+    private lateinit var cubeDeck: GlMesh
+    private lateinit var cubeApronLong: GlMesh
+    private lateinit var cubeApronEnd: GlMesh
+    private lateinit var railsMesh: GlMesh
+    private lateinit var cubeLeg: GlMesh
+    private lateinit var cubeLegCap: GlMesh
+    private lateinit var cubeLegFoot: GlMesh
+    private lateinit var cubeDiamond: GlMesh
+    private lateinit var cubeChalk: GlMesh
+    private lateinit var cueGrip: GlMesh
+    private lateinit var cueJoint: GlMesh
+    private lateinit var cueShaft: GlMesh
+    private lateinit var cueFerrule: GlMesh
+    private lateinit var cueTip: GlMesh
+
+    private var texFelt = 0
+    private var texCloth = 0
+    private var texWood = 0
+    private var texFloor = 0
+    private var texRug = 0
+    private var texLeather = 0
+    private var texMaple = 0
+    private var texShadowBall = 0
+    private var texShadowFloor = 0
+    private val ballTex = IntArray(16)
+
+    private var dynVao = 0
+    private var dynVbo = 0
+    private var vignetteVao = 0
+
+    // 落袋下沉动画状态（GL 线程独占）
+    private val sinkStartNanos = LongArray(16) { -1L }
+    private val sinkFromX = FloatArray(16)
+    private val sinkFromZ = FloatArray(16)
+    private val sinkPocket = IntArray(16) { -1 }
+    private val prevPocketed = BooleanArray(16)
+    private var pocketStateInit = false
+
+    private data class CueAnim(
+        val startNanos: Long,
+        val cueX: Float,
+        val cueZ: Float,
+        val dirX: Float,
+        val dirZ: Float,
+        val power: Float,
+        val side: Float,
+        val top: Float,
+    )
+
+    private var cueAnim: CueAnim? = null
+    private var lastShotSeq = -1
+
+    private val colorBuilder = ColorBuilder()
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        initGl()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewW = width.coerceAtLeast(1)
+        viewH = height.coerceAtLeast(1)
+        GLES30.glViewport(0, 0, viewW, viewH)
+    }
+
+    private fun initGl() {
+        litProg = GlProgram.compile(LIT_VERTEX, LIT_FRAGMENT, "lit", listOf(0 to "aPos", 1 to "aNormal", 2 to "aUv"))
+        unlitProg = GlProgram.compile(UNLIT_VERTEX, UNLIT_FRAGMENT, "unlit", listOf(0 to "aPos", 1 to "aUv"))
+        colorProg = GlProgram.compile(COLOR_VERTEX, COLOR_FRAGMENT, "color", listOf(0 to "aPos", 1 to "aColor"))
+        vignetteProg = GlProgram.compile(VIGNETTE_VERTEX, VIGNETTE_FRAGMENT, "vignette", emptyList())
+
+        sphere = uploadMesh(PoolMeshes.sphere(48, 32))
+        torus = uploadMesh(PoolMeshes.torus(POOL_TORUS_MAJOR, POOL_TORUS_TUBE, 44, 14))
+        torusBrass = uploadMesh(PoolMeshes.torus(POOL_BRASS_MAJOR, POOL_BRASS_TUBE, 44, 10))
+        plane = uploadMesh(PoolMeshes.plane(1f, 1f))
+        disc = uploadMesh(PoolMeshes.disc())
+        cushions = uploadMesh(PoolMeshes.cushions())
+
+        val visL = PoolSpec.VIS_L.toFloat()
+        val visW = PoolSpec.VIS_W.toFloat()
+        val railW = PoolSpec.RAIL_W.toFloat()
+        cubeDeck = uploadMesh(PoolMeshes.beveledBox(1.28f, 0.03f, 0.645f, 0.006f))
+        cubeApronLong = uploadMesh(PoolMeshes.beveledBox(1.418f, 0.075f, 0.035f, 0.006f))
+        cubeApronEnd = uploadMesh(PoolMeshes.beveledBox(0.035f, 0.075f, 0.725f, 0.006f, true))
+        railsMesh = uploadMesh(PoolMeshes.rails())
+        cubeLeg = uploadMesh(PoolMeshes.beveledBox(0.062f, 0.255f, 0.062f, 0.012f))
+        cubeLegCap = uploadMesh(PoolMeshes.beveledBox(0.105f, 0.032f, 0.105f, 0.008f))
+        cubeLegFoot = uploadMesh(PoolMeshes.beveledBox(0.092f, 0.035f, 0.092f, 0.008f))
+        cubeDiamond = uploadMesh(PoolMeshes.beveledBox(0.0115f, 0.0011f, 0.0115f, 0.0005f))
+        cubeChalk = uploadMesh(PoolMeshes.beveledBox(0.0105f, 0.0105f, 0.0105f, 0.0022f))
+
+        cueGrip = uploadMesh(PoolMeshes.taperedCylinder(0.0148f, 0.0138f, 0.34f, 18, true, false))
+        cueJoint = uploadMesh(PoolMeshes.taperedCylinder(0.0140f, 0.0140f, 0.026f, 18, false, false))
+        cueShaft = uploadMesh(PoolMeshes.taperedCylinder(0.0132f, 0.0068f, 0.97f, 18, false, false))
+        cueFerrule = uploadMesh(PoolMeshes.taperedCylinder(0.0066f, 0.0063f, 0.058f, 16, false, true))
+        cueTip = uploadMesh(PoolMeshes.taperedCylinder(0.0063f, 0.0056f, 0.052f, 16, false, true))
+
+        val typeface = try {
+            ResourcesCompat.getFont(context, R.font.display_serif)
+        } catch (e: Exception) {
+            null
+        } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+
+        texWood = PoolTextures.upload(PoolTextures.woodBitmap(), true, true)
+        texFloor = PoolTextures.upload(PoolTextures.floorBitmap(), true, true)
+        texRug = PoolTextures.upload(PoolTextures.rugBitmap(), false, false)
+        texLeather = PoolTextures.upload(PoolTextures.leatherBitmap(), true, true)
+        texMaple = PoolTextures.upload(PoolTextures.mapleBitmap(), true, true)
+        texCloth = PoolTextures.upload(PoolTextures.clothBitmap(), true, true)
+        texFelt = PoolTextures.upload(PoolTextures.feltBitmap(typeface), false, false)
+        texShadowBall = PoolTextures.upload(PoolTextures.shadowBitmap(128, 0.90f, 0.75f), false, false, mipmaps = false)
+        texShadowFloor = PoolTextures.upload(PoolTextures.shadowBitmap(256, 0.76f, 1.30f), false, false, mipmaps = false)
+        for (i in 0 until 16) {
+            ballTex[i] = PoolTextures.upload(PoolTextures.ballBitmap(i, typeface), true, false)
+        }
+
+        // 动态顶点色网格
+        val ids = IntArray(2)
+        GLES30.glGenVertexArrays(1, ids, 0)
+        dynVao = ids[0]
+        GLES30.glGenBuffers(1, ids, 1)
+        dynVbo = ids[1]
+        GLES30.glBindVertexArray(dynVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, dynVbo)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 28, 0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, 28, 12)
+        GLES30.glBindVertexArray(0)
+        val vig = IntArray(1)
+        GLES30.glGenVertexArrays(1, vig, 0)
+        vignetteVao = vig[0]
+
+        cueAnim = null
+        lastShotSeq = -1
+        pocketStateInit = false
+        for (i in 0 until 16) {
+            sinkStartNanos[i] = -1L; sinkPocket[i] = -1
+            prevPocketed[i] = false
+        }
+
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glClearColor(0.006f, 0.014f, 0.012f, 1f)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+        firstFrameReported = false
+        ready = true
+    }
+
+    private fun uploadMesh(data: MeshData): GlMesh {
+        val ids = IntArray(3)
+        GLES30.glGenVertexArrays(1, ids, 0)
+        GLES30.glGenBuffers(1, ids, 1)
+        GLES30.glGenBuffers(1, ids, 2)
+        val vao = ids[0]; val vbo = ids[1]; val ebo = ids[2]
+        GLES30.glBindVertexArray(vao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.vertices.size * 4, FloatBuffer.wrap(data.vertices), GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ebo)
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, data.indices.size * 4, java.nio.IntBuffer.wrap(data.indices), GLES30.GL_STATIC_DRAW)
+        val stride = 8 * 4
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, stride, 12)
+        GLES30.glEnableVertexAttribArray(2)
+        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, stride, 24)
+        GLES30.glBindVertexArray(0)
+        return GlMesh(vao, vbo, ebo, data.indices.size)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        if (!ready) return
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val snap = latestSnapshot
+        val now = System.nanoTime()
+        val pose = camera.renderPose
+        val aspect = viewW.toFloat() / viewH.coerceAtLeast(1).toFloat()
+        val cam = PoolCamera.build(pose, aspect)
+        if (snap != null) {
+            updatePocketTransitions(snap, now)
+            updateShotAnim(snap, now)
+        }
+
+        // ---------------- 不透明物体 ----------------
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        litProg.use()
+        bindLitFrame(cam)
+
+        drawArena(cam, snap, now)
+        drawPocketsAndSights()
+        if (snap != null) {
+            drawBallsOpaque(snap, now)
+            drawCueIfNeeded(snap, now)
+        }
+
+        // ---------------- 半透明：阴影 / 辅助线 / 自由球 ----------------
+        if (snap != null) {
+            drawBlendPass(cam, snap, now)
+        }
+        drawVignette()
+
+        if (!firstFrameReported) {
+            firstFrameReported = true
+            onFirstFrame?.invoke()
+        }
+        val needsMore = cueAnim != null || hasActiveSinkAnimation(now)
+        if (needsMore) requestRender?.invoke()
+    }
+
+    // ------------------------------------------------------------ 每帧光照
+
+    private fun bindLitFrame(cam: CameraMatrices) {
+        litProg.setMat4("uViewProj", cam.viewProj)
+        litProg.setVec3("uCamPos", cam.eye.x, cam.eye.y, cam.eye.z)
+        // 三盏低垂暖色顶灯：产生明暗光池、球面高光与木框清漆反光
+        litProg.setVec3("uL0", -0.74f, 1.22f, 0.12f)
+        litProg.setVec3("uL1", 0.02f, 1.34f, -0.06f)
+        litProg.setVec3("uL2", 0.74f, 1.22f, 0.12f)
+        litProg.setVec3("uLightColor", 0.86f, 0.79f, 0.67f)
+        litProg.setInt("uTex", 0)
+    }
+
+    private fun drawMesh(
+        mesh: GlMesh,
+        model: FloatArray,
+        tex: Int = 0,
+        useTex: Boolean = false,
+        tintR: Float = 1f, tintG: Float = 1f, tintB: Float = 1f,
+        spec: Float = 0f,
+        shininess: Float = 32f,
+        uvScaleU: Float = 1f, uvScaleV: Float = 1f,
+        rimR: Float = 0f, rimG: Float = 0f, rimB: Float = 0f, rim: Float = 0f,
+        emissiveR: Float = 0f, emissiveG: Float = 0f, emissiveB: Float = 0f,
+        alpha: Float = 1f,
+        env: Float = 0f,
+        metal: Float = 0f,
+        coat: Float = 0f,
+        fog: Float = 0f,
+    ) {
+        if (useTex && tex != 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        }
+        litProg.setMat4("uModel", model)
+        litProg.setFloat("uUseTex", if (useTex) 1f else 0f)
+        litProg.setVec2("uUvScale", uvScaleU, uvScaleV)
+        litProg.setVec4("uTint", tintR, tintG, tintB, 1f)
+        litProg.setFloat("uAlpha", alpha)
+        litProg.setFloat("uSpec", spec)
+        litProg.setFloat("uShininess", shininess)
+        litProg.setFloat("uEnv", env)
+        litProg.setFloat("uMetal", metal)
+        litProg.setFloat("uCoat", coat)
+        litProg.setFloat("uFog", fog)
+        litProg.setVec3("uRimColor", rimR, rimG, rimB)
+        litProg.setFloat("uRim", rim)
+        litProg.setVec3("uEmissive", emissiveR, emissiveG, emissiveB)
+        GLES30.glBindVertexArray(mesh.vao)
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
+        GLES30.glBindVertexArray(0)
+    }
+
+    // ------------------------------------------------------------ 场景
+
+    private fun drawArena(cam: CameraMatrices, snap: PoolSnapshot?, now: Long) {
+        // 深色胡桃木地板（大平面），远处雾化到暗色背景
+        val floorModel = mul(t(0f, PoolSpec.FLOOR_Y.toFloat(), 0f), s(7f, 1f, 7f))
+        drawMesh(
+            plane, floorModel, tex = texFloor, useTex = true,
+            tintR = 0.92f, tintG = 0.88f, tintB = 0.84f,
+            spec = 0.34f, shininess = 30f, uvScaleU = 9f, uvScaleV = 9f,
+            env = 0.52f, coat = 0.28f, fog = 1f,
+        )
+
+        // 球台下的复古东方地毯（深酒红 + 藏青/暗金边框与中央团花），填满台外环境
+        val rugModel = mul(t(0f, PoolSpec.FLOOR_Y.toFloat() + 0.004f, 0f), s(2.55f, 1f, 1.75f))
+        drawMesh(
+            plane, rugModel, tex = texRug, useTex = true,
+            tintR = 2.85f, tintG = 2.65f, tintB = 2.5f,
+            spec = 0.06f, shininess = 10f, env = 0.02f,
+        )
+
+        // 桌腿：柱身 + 柱头 + 柱脚
+        val legX = 1.32f
+        val legZ = 0.685f
+        val legY = -0.485f
+        val capY = -0.196f
+        val footY = PoolSpec.FLOOR_Y.toFloat() + 0.035f
+        for (sx in intArrayOf(-1, 1)) {
+            for (sz in intArrayOf(-1, 1)) {
+                val lx = legX * sx
+                val lz = legZ * sz
+                drawMesh(cubeLeg, t(lx, legY, lz), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.78f, tintB = 0.73f,
+                    spec = 0.58f, shininess = 30f, env = 0.56f, coat = 0.42f)
+                drawMesh(cubeLegCap, t(lx, capY, lz), tex = texWood, useTex = true, tintR = 0.90f, tintG = 0.83f, tintB = 0.77f,
+                    spec = 0.64f, shininess = 34f, env = 0.62f, coat = 0.50f)
+                drawMesh(cubeLegFoot, t(lx, footY, lz), tex = texWood, useTex = true, tintR = 0.78f, tintG = 0.72f, tintB = 0.67f,
+                    spec = 0.54f, shininess = 28f, env = 0.48f, coat = 0.34f)
+            }
+        }
+
+        // 桌面底板（slate bed 外壳）
+        drawMesh(cubeDeck, t(0f, -0.032f, 0f), tex = texWood, useTex = true, tintR = 0.62f, tintG = 0.55f, tintB = 0.50f,
+            spec = 0.30f, shininess = 20f, env = 0.28f, coat = 0.18f)
+
+        // 裙板
+        for (sz in intArrayOf(-1, 1)) {
+            drawMesh(cubeApronLong, t(0f, -0.095f, 0.76f * sz), tex = texWood, useTex = true, tintR = 0.82f, tintG = 0.74f, tintB = 0.68f,
+                spec = 0.58f, shininess = 30f, env = 0.56f, coat = 0.42f)
+        }
+        for (sx in intArrayOf(-1, 1)) {
+            drawMesh(cubeApronEnd, t(1.395f * sx, -0.095f, 0f), tex = texWood, useTex = true, tintR = 0.82f, tintG = 0.74f, tintB = 0.68f,
+                spec = 0.58f, shininess = 30f, env = 0.56f, coat = 0.42f)
+        }
+
+        // 木框顶轨（圆角牛鼻线脚 + 清漆高光）
+        drawMesh(railsMesh, GlMath.identity(), tex = texWood, useTex = true, tintR = 0.97f, tintG = 0.88f, tintB = 0.81f,
+            spec = 0.86f, shininess = 34f, env = 0.72f, coat = 0.62f)
+
+        // 右侧木框上随意放着一块蓝色巧粉，增加真实使用感与尺度参照
+        val chalkZ = PoolSpec.VIS_W.toFloat() + PoolSpec.RAIL_W.toFloat() * 0.56f
+        val chalkModel = mul(
+            mul(t(-0.22f, PoolSpec.RAIL_TOP.toFloat() + 0.0105f, chalkZ), GlMath.rotationY(0.52f)),
+            GlMath.rotationX(-0.06f),
+        )
+        drawMesh(cubeChalk, chalkModel, tintR = 0.10f, tintG = 0.33f, tintB = 0.76f,
+            spec = 0.16f, shininess = 12f, env = 0.10f, coat = 0.05f)
+
+        // 台呢
+        val feltModel = s(PoolSpec.VIS_L.toFloat(), 1f, PoolSpec.VIS_W.toFloat())
+        drawMesh(plane, feltModel, tex = texFelt, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
+            spec = 0.025f, shininess = 10f, env = 0.025f)
+
+        // 库边
+        drawMesh(cushions, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.84f, tintG = 0.94f, tintB = 0.87f,
+            spec = 0.055f, shininess = 12f, env = 0.035f)
+    }
+
+    private fun drawPocketsAndSights() {
+        val holeR = PoolSpec.HOLE_R.toFloat()
+        for (p in PoolSpec.pockets) {
+            val px = p.x.toFloat(); val pz = p.z.toFloat()
+            // 暗铜色袋口底座法兰
+            val flangeModel = mul(t(px, 0.0606f, pz), s(0.091f, 1f, 0.091f))
+            drawMesh(disc, flangeModel, tintR = 0.34f, tintG = 0.25f, tintB = 0.14f,
+                spec = 1.0f, shininess = 34f, env = 1.0f, metal = 0.86f, coat = 0.35f)
+            // 纯黑袋洞
+            val coverModel = mul(t(px, 0.0613f, pz), s(holeR * 0.985f, 1f, holeR * 0.985f))
+            drawMesh(disc, coverModel, tintR = 0.002f, tintG = 0.003f, tintB = 0.004f, spec = 0f, shininess = 8f)
+            // 深色皮革/橡胶袋口圈
+            val ringModel = t(px, 0.0648f, pz)
+            drawMesh(torus, ringModel, tex = texLeather, useTex = true,
+                tintR = 0.95f, tintG = 0.90f, tintB = 0.86f,
+                spec = 0.62f, shininess = 28f, env = 0.58f, coat = 0.30f,
+                rimR = 0.50f, rimG = 0.36f, rimB = 0.22f, rim = 0.05f)
+            // 内圈细黄铜镶边
+            val brassModel = t(px, 0.0628f, pz)
+            drawMesh(torusBrass, brassModel, tintR = 0.98f, tintG = 0.76f, tintB = 0.36f,
+                spec = 1.3f, shininess = 52f, env = 1.2f, metal = 0.92f, coat = 0.4f)
+        }
+        // 木框上的珍珠贝菱形瞄点
+        val rot45 = GlMath.rotationY((45.0 * Math.PI / 180.0).toFloat())
+        val diamondY = PoolSpec.RAIL_TOP.toFloat() + 0.0004f
+        val railZ = PoolSpec.VIS_W.toFloat() + PoolSpec.RAIL_W.toFloat() * 0.5f
+        val railX = PoolSpec.VIS_L.toFloat() + PoolSpec.RAIL_W.toFloat() * 0.5f
+        val xs = floatArrayOf(-0.9525f, -0.635f, -0.3175f, 0.3175f, 0.635f, 0.9525f)
+        for (sz in intArrayOf(-1, 1)) {
+            for (x in xs) {
+                val m = mul(t(x, diamondY, railZ * sz), rot45)
+                drawMesh(cubeDiamond, m, tintR = 0.94f, tintG = 0.92f, tintB = 0.84f,
+                    spec = 0.9f, shininess = 44f, env = 0.85f, metal = 0.18f, coat = 0.55f)
+            }
+        }
+        val zs = floatArrayOf(-0.3175f, 0f, 0.3175f)
+        for (sx in intArrayOf(-1, 1)) {
+            for (z in zs) {
+                val m = mul(t(railX * sx, diamondY, z), rot45)
+                drawMesh(cubeDiamond, m, tintR = 0.94f, tintG = 0.92f, tintB = 0.84f,
+                    spec = 0.9f, shininess = 44f, env = 0.85f, metal = 0.18f, coat = 0.55f)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 球与球杆
+
+    private fun drawBall(x: Float, y: Float, z: Float, qw: Float, qx: Float, qy: Float, qz: Float, id: Int, radius: Float = PoolSpec.BALL_R.toFloat()) {
+        val rot = GlMath.rotationQuat(qw, qx, qy, qz)
+        val model = mul(mul(t(x, y, z), rot), s(radius, radius, radius))
+        val tr = if (id == 0) 1.09f else 1f
+        val tg = if (id == 0) 1.07f else 1f
+        val tb = if (id == 0) 1.02f else 1f
+        drawMesh(
+            sphere, model, tex = ballTex[id], useTex = true,
+            tintR = tr, tintG = tg, tintB = tb,
+            spec = 1.05f, shininess = 22f,
+            env = 1.72f, coat = 1.45f, metal = 0f,
+            rimR = 0.34f, rimG = 0.44f, rimB = 0.56f, rim = 0.22f,
+        )
+    }
+
+    private fun drawBallsOpaque(snap: PoolSnapshot, now: Long) {
+        for (b in snap.balls) {
+            if (!b.pocketed) {
+                drawBall(b.x, PoolSpec.BALL_R.toFloat(), b.z, b.qw, b.qx, b.qy, b.qz, b.id)
+            }
+        }
+        for (id in 0 until 16) {
+            val start = sinkStartNanos[id]
+            if (start < 0) continue
+            val pi = sinkPocket[id]
+            if (pi !in PoolSpec.pockets.indices) {
+                sinkStartNanos[id] = -1; continue
+            }
+            val elapsedMs = (now - start) / 1_000_000f
+            val t = elapsedMs / SINK_MS
+            if (t >= 1f) {
+                sinkStartNanos[id] = -1; continue
+            }
+            val tt = t.coerceIn(0f, 1f)
+            val p = PoolSpec.pockets[pi]
+            val e = tt * tt * (3f - 2f * tt)
+            val x = lerp(sinkFromX[id], p.x.toFloat(), e)
+            val z = lerp(sinkFromZ[id], p.z.toFloat(), e)
+            val y = PoolSpec.BALL_R.toFloat() - (PoolSpec.BALL_R.toFloat() + 0.085f) * tt * tt
+            val b = snap.balls.firstOrNull { it.id == id }
+            val r = PoolSpec.BALL_R.toFloat() * (1f - 0.10f * tt)
+            drawBall(x, y, z, b?.qw ?: 1f, b?.qx ?: 0f, b?.qy ?: 0f, b?.qz ?: 0f, id, r)
+        }
+    }
+
+    private fun hasActiveSinkAnimation(now: Long): Boolean {
+        var any = false
+        for (id in 0 until 16) {
+            val start = sinkStartNanos[id]
+            if (start < 0) continue
+            val elapsedMs = (now - start) / 1_000_000f
+            if (elapsedMs >= SINK_MS) {
+                sinkStartNanos[id] = -1
+            } else {
+                any = true
+            }
+        }
+        return any
+    }
+
+    private fun updatePocketTransitions(snap: PoolSnapshot, now: Long) {
+        if (!pocketStateInit) {
+            for (b in snap.balls) {
+                prevPocketed[b.id] = b.pocketed
+                sinkStartNanos[b.id] = -1
+                sinkPocket[b.id] = -1
+            }
+            pocketStateInit = true
+            return
+        }
+        for (b in snap.balls) {
+            val was = prevPocketed[b.id]
+            if (b.pocketed && !was && b.pocketIndex in PoolSpec.pockets.indices) {
+                sinkStartNanos[b.id] = now
+                sinkFromX[b.id] = b.x
+                sinkFromZ[b.id] = b.z
+                sinkPocket[b.id] = b.pocketIndex
+            }
+            if (!b.pocketed) {
+                sinkStartNanos[b.id] = -1
+                sinkPocket[b.id] = -1
+            }
+            prevPocketed[b.id] = b.pocketed
+        }
+    }
+
+    private fun updateShotAnim(snap: PoolSnapshot, now: Long) {
+        if (lastShotSeq == -1) {
+            lastShotSeq = snap.shotSeq
+            return
+        }
+        if (snap.shotSeq > lastShotSeq) {
+            lastShotSeq = snap.shotSeq
+            cueAnim = CueAnim(
+                startNanos = now,
+                cueX = snap.shotCueX, cueZ = snap.shotCueZ,
+                dirX = snap.shotDirX, dirZ = snap.shotDirZ,
+                power = snap.shotPower, side = snap.shotSide, top = snap.shotTop,
+            )
+        } else if (snap.shotSeq < lastShotSeq) {
+            lastShotSeq = snap.shotSeq
+            cueAnim = null
+        }
+    }
+
+    private data class CuePlacement(
+        val cueX: Float,
+        val cueZ: Float,
+        val dirX: Float,
+        val dirZ: Float,
+        val gap: Float,
+        val side: Float,
+        val top: Float,
+        val lift: Float,
+    )
+
+    /** 当前帧球杆姿态：瞄准时的静态拉杆，或出杆/收杆动画。 */
+    private fun currentCuePlacement(snap: PoolSnapshot, now: Long): CuePlacement? {
+        val anim = cueAnim
+        if (anim != null) {
+            val elapsed = (now - anim.startNanos) / 1_000_000_000f
+            if (elapsed >= CUE_ANIM_SECONDS) {
+                cueAnim = null
+            } else {
+                val pulled = 0.030f + 0.25f * anim.power.coerceIn(0f, 1f)
+                var gap: Float
+                var lift = 0f
+                if (elapsed < CUE_CONTACT_SECONDS) {
+                    val k = (elapsed / CUE_CONTACT_SECONDS).coerceIn(0f, 1f)
+                    gap = lerp(pulled, 0.004f, k * k)
+                } else {
+                    val u = ((elapsed - CUE_CONTACT_SECONDS) / (CUE_ANIM_SECONDS - CUE_CONTACT_SECONDS)).coerceIn(0f, 1f)
+                    gap = 0.004f + 0.34f * u.pow(1.35f)
+                    lift = 0.10f * u
+                }
+                return CuePlacement(anim.cueX, anim.cueZ, anim.dirX, anim.dirZ, gap, anim.side, anim.top, lift)
+            }
+        }
+        if (snap.aiming) {
+            val power = snap.power.coerceIn(0f, 1f)
+            val gap = 0.030f + 0.25f * power
+            return CuePlacement(snap.cueX, snap.cueZ, snap.aimDirX, snap.aimDirZ, gap, snap.sideTip, snap.topTip, 0f)
+        }
+        return null
+    }
+
+    private fun drawCueIfNeeded(snap: PoolSnapshot, now: Long) {
+        val p = currentCuePlacement(snap, now) ?: return
+        val len = hypot(p.dirX, p.dirZ)
+        if (len < 1e-5f) return
+        val dx = p.dirX / len
+        val dz = p.dirZ / len
+        val rx = -dz
+        val rz = dx
+        var sTip = p.side
+        var tTip = p.top
+        val off = hypot(sTip, tTip)
+        if (off > 0.55f) {
+            sTip *= 0.55f / off; tTip *= 0.55f / off
+        }
+        val r = PoolSpec.BALL_R.toFloat()
+        val offX = rx * sTip * r
+        val offZ = rz * sTip * r
+        val offY = tTip * r
+        val tipX = p.cueX + offX - dx * (r + p.gap)
+        val tipY = r + offY + p.lift
+        val tipZ = p.cueZ + offZ - dz * (r + p.gap)
+        val buttX = tipX - dx * CUE_LENGTH
+        val buttY = tipY
+        val buttZ = tipZ - dz * CUE_LENGTH
+        val basis = GlMath.basis(Vec3(rx, 0f, rz), Vec3(0f, 1f, 0f), Vec3(dx, 0f, dz), Vec3(buttX, buttY, buttZ))
+        fun section(startZ: Float): FloatArray = GlMath.multiply(basis, GlMath.translation(0f, 0f, startZ))
+        // 握把（深色亚麻缠线）
+        drawMesh(cueGrip, section(0f), tintR = 0.085f, tintG = 0.070f, tintB = 0.060f,
+            spec = 0.30f, shininess = 18f, env = 0.36f, coat = 0.12f)
+        // 枫木前肢（清漆抛光）
+        // 金属接牙环
+        drawMesh(cueJoint, section(0.326f), tintR = 0.86f, tintG = 0.82f, tintB = 0.72f,
+            spec = 0.95f, shininess = 44f, env = 1.0f, metal = 0.88f, coat = 0.5f)
+        // 枫木前肢（清漆抛光 + 顺纹木纹）
+        drawMesh(cueShaft, section(0.34f), tex = texMaple, useTex = true, tintR = 1.02f, tintG = 0.98f, tintB = 0.90f,
+            spec = 0.74f, shininess = 28f, env = 0.64f, coat = 0.74f)
+        // 象牙白先角
+        drawMesh(cueFerrule, section(1.31f), tintR = 0.96f, tintG = 0.93f, tintB = 0.86f,
+            spec = 0.72f, shininess = 32f, env = 0.66f, coat = 0.70f)
+        // 蓝色巧粉皮头
+        drawMesh(cueTip, section(1.368f), tintR = 0.20f, tintG = 0.43f, tintB = 0.80f,
+            spec = 0.30f, shininess = 24f, env = 0.24f, coat = 0.10f)
+    }
+
+    // ------------------------------------------------------------ 半透明层
+
+    private fun drawBlendPass(cam: CameraMatrices, snap: PoolSnapshot, now: Long) {
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+
+        // 阴影
+        unlitProg.use()
+        unlitProg.setMat4("uViewProj", cam.viewProj)
+        unlitProg.setInt("uTex", 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+
+        // 球台在地板上的大投影（宽柔 + 紧实两层）
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowFloor)
+        unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.82f)
+        drawUnlit(plane, mul(t(0f, PoolSpec.FLOOR_Y.toFloat() + 0.0080f, 0f), s(3.25f, 1f, 2.22f)))
+        unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.76f)
+        drawUnlit(plane, mul(t(0f, PoolSpec.FLOOR_Y.toFloat() + 0.0084f, 0f), s(2.52f, 1f, 1.68f)))
+
+        // 每颗球在台呢上的接触阴影（外圈柔影 + 内圈核心）
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowBall)
+        val r = PoolSpec.BALL_R.toFloat()
+        for (b in snap.balls) {
+            if (b.pocketed) continue
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.68f)
+            val wide = 2.72f * r
+            drawUnlit(plane, mul(t(b.x - 0.006f, 0.0015f, b.z - 0.005f), s(wide, 1f, wide)))
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.98f)
+            val core = 1.84f * r
+            drawUnlit(plane, mul(t(b.x, 0.0018f, b.z), s(core, 1f, core)))
+        }
+
+        // 球杆在台呢上的柔和投影 + 瞄准辅助线 + 自由球光环（顶点色层）
+        colorBuilder.clear()
+        val cuePlacement = if (snap.aiming || cueAnim != null) currentCuePlacement(snap, now) else null
+        if (cuePlacement != null) appendCueShadow(colorBuilder, cuePlacement)
+        if (snap.aiming && snap.guide != null) appendGuide(colorBuilder, snap.guide)
+        snap.ghostCue?.let { appendPlacementRing(colorBuilder, it) }
+        if (colorBuilder.count > 0) drawColorMesh(cam, colorBuilder)
+
+        // 自由球半透明全息预览球
+        val ghost = snap.ghostCue
+        if (ghost != null) {
+            litProg.use()
+            bindLitFrame(cam)
+            val model = mul(t(ghost.x, r, ghost.z), s(r, r, r))
+            drawMesh(
+                sphere, model, tex = ballTex[0], useTex = true,
+                tintR = 1f, tintG = 1f, tintB = 1f, alpha = 0.42f,
+                spec = 0.72f, shininess = 24f, env = 1.3f, coat = 0.9f,
+                rimR = 0.55f, rimG = 0.75f, rimB = 0.9f, rim = 0.5f,
+            )
+        }
+
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    /** 全屏暗角：镜头暗角把视觉重心收拢到球台，同时压暗四周地板。 */
+    private fun drawVignette() {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        vignetteProg.use()
+        vignetteProg.setVec2("uResolution", viewW.toFloat(), viewH.toFloat())
+        GLES30.glBindVertexArray(vignetteVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        GLES30.glBindVertexArray(0)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    private fun drawUnlit(mesh: GlMesh, model: FloatArray) {
+        unlitProg.setMat4("uModel", model)
+        GLES30.glBindVertexArray(mesh.vao)
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
+        GLES30.glBindVertexArray(0)
+    }
+
+    private fun drawColorMesh(cam: CameraMatrices, cb: ColorBuilder) {
+        colorProg.use()
+        colorProg.setMat4("uViewProj", cam.viewProj)
+        GLES30.glBindVertexArray(dynVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, dynVbo)
+        val buf = FloatBuffer.wrap(cb.data, 0, cb.count)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, cb.count * 4, buf, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, cb.count / 7)
+        GLES30.glBindVertexArray(0)
+    }
+
+    // ------------------------------------------------------------ 球杆投影 / 辅助线 / 自由球标记
+
+    /** 用多层半透明黑线模拟球杆在台呢上的柔和阴影。 */
+    private fun appendCueShadow(cb: ColorBuilder, p: CuePlacement) {
+        val len = hypot(p.dirX, p.dirZ)
+        if (len < 1e-5f) return
+        val dx = p.dirX / len
+        val dz = p.dirZ / len
+        val rx = -dz
+        val rz = dx
+        val r = PoolSpec.BALL_R.toFloat()
+        val offX = rx * p.side * r
+        val offZ = rz * p.side * r
+        // 阴影仅来自杆身，投影在台呢上：从球杆下方到握把中段
+        val startT = 0.04f
+        val endT = 0.80f
+        var sx = p.cueX - dx * (r + p.gap) - dx * CUE_LENGTH * startT + offX
+        var sz = p.cueZ - dz * (r + p.gap) - dz * CUE_LENGTH * startT + offZ
+        val ex = p.cueX - dx * (r + p.gap) - dx * CUE_LENGTH * endT + offX - 0.020f
+        val ez = p.cueZ - dz * (r + p.gap) - dz * CUE_LENGTH * endT + offZ - 0.014f
+        val layers = floatArrayOf(0.105f, 0.070f, 0.040f)
+        val alphas = floatArrayOf(0.055f, 0.065f, 0.075f)
+        for (i in layers.indices) {
+            cb.line(sx, sz, ex, ez, 0.0013f + i * 0.00002f, layers[i], floatArrayOf(0.0f, 0.01f, 0.008f, alphas[i]))
+        }
+    }
+
+    private fun appendGuide(cb: ColorBuilder, gs: GuideSnap) {
+        val g = gs.guide
+        val legal = gs.hitLegal
+        val y = 0.0042f
+        val r = PoolSpec.BALL_R.toFloat()
+        val cueCol = if (legal) floatArrayOf(0.95f, 0.98f, 0.94f, 0.90f) else floatArrayOf(1f, 0.36f, 0.30f, 0.92f)
+        val objCol = if (legal) floatArrayOf(1f, 0.82f, 0.42f, 0.95f) else floatArrayOf(1f, 0.42f, 0.34f, 0.88f)
+        val defCol = if (legal) floatArrayOf(0.48f, 0.90f, 1f, 0.76f) else floatArrayOf(1f, 0.48f, 0.40f, 0.65f)
+        val cueX = g.cueX.toFloat(); val cueZ = g.cueZ.toFloat()
+        val dx = g.dirX.toFloat(); val dz = g.dirZ.toFloat()
+        val total = hypot(g.endX - g.cueX, g.endZ - g.cueZ).toFloat()
+        val stop = if (g.hitBallId != -1) (total - r * 0.98f).coerceAtLeast(0f) else total
+        cb.dashedLine(cueX, cueZ, dx, dz, stop, y, 0.0064f, 0.036f, 0.024f, cueCol)
+
+        if (g.hitBallId != -1) {
+            val gx = g.ghostX.toFloat(); val gz = g.ghostZ.toFloat()
+            cb.ring(gx, gz, r, 0.0052f, y, cueCol)
+            val odx = g.objectDirX.toFloat(); val odz = g.objectDirZ.toFloat()
+            val tx = gx + odx * 2f * r
+            val tz = gz + odz * 2f * r
+            var objLen = 0.52f
+            if (g.predictedPocket in PoolSpec.pockets.indices) {
+                val p = PoolSpec.pockets[g.predictedPocket]
+                val d = hypot(p.x.toFloat() - tx, p.z.toFloat() - tz) - PoolSpec.HOLE_R.toFloat() * 0.55f
+                objLen = d.coerceIn(0.16f, 1.35f)
+            }
+            val ex = tx + odx * objLen
+            val ez = tz + odz * objLen
+            cb.line(tx, tz, ex, ez, y + 0.0002f, 0.0074f, objCol)
+            val px = -odz; val pz = odx
+            val back = 0.048f; val wing = 0.034f
+            cb.line(ex, ez, ex - odx * back + px * wing, ez - odz * back + pz * wing, y + 0.0002f, 0.0062f, objCol)
+            cb.line(ex, ez, ex - odx * back - px * wing, ez - odz * back - pz * wing, y + 0.0002f, 0.0062f, objCol)
+
+            val tlen = hypot(g.cueDeflectX, g.cueDeflectZ).toFloat()
+            if (tlen > 0.15f) {
+                val tdx = (g.cueDeflectX / tlen).toFloat()
+                val tdz = (g.cueDeflectZ / tlen).toFloat()
+                val sx = gx + tdx * r * 1.12f
+                val sz = gz + tdz * r * 1.12f
+                cb.dashedLine(sx, sz, tdx, tdz, 0.30f, y, 0.0056f, 0.028f, 0.022f, defCol)
+            }
+        } else {
+            val rx = g.railX.toFloat(); val rz = g.railZ.toFloat()
+            cb.ring(rx, rz, 0.020f, 0.0042f, y, floatArrayOf(cueCol[0], cueCol[1], cueCol[2], 0.75f))
+            val rdx = g.railDirX.toFloat(); val rdz = g.railDirZ.toFloat()
+            val maxX = PoolSpec.PLAY_L.toFloat() - r
+            val maxZ = PoolSpec.PLAY_W.toFloat() - r
+            val sx = rx + rdx * 0.026f
+            val sz = rz + rdz * 0.026f
+            var tMax = 1.6f
+            if (rdx > 1e-4f) tMax = min(tMax, (maxX - sx) / rdx)
+            else if (rdx < -1e-4f) tMax = min(tMax, (-maxX - sx) / rdx)
+            if (rdz > 1e-4f) tMax = min(tMax, (maxZ - sz) / rdz)
+            else if (rdz < -1e-4f) tMax = min(tMax, (-maxZ - sz) / rdz)
+            val len = (min(0.72f, tMax) - 0.01f).coerceAtLeast(0f)
+            if (len > 0.03f) {
+                cb.dashedLine(sx, sz, rdx, rdz, len, y, 0.0056f, 0.032f, 0.026f,
+                    floatArrayOf(cueCol[0], cueCol[1], cueCol[2], 0.55f))
+            }
+        }
+    }
+
+    private fun appendPlacementRing(cb: ColorBuilder, ghost: GhostCueSnap) {
+        val r = PoolSpec.BALL_R.toFloat()
+        val col = if (ghost.valid) {
+            floatArrayOf(1f, 0.82f, 0.40f, 0.95f)
+        } else {
+            floatArrayOf(1f, 0.32f, 0.26f, 0.95f)
+        }
+        cb.ring(ghost.x, ghost.z, r * 1.62f, 0.0058f, 0.0045f, col)
+        val tickIn = r * 1.90f
+        val tickOut = r * 2.28f
+        for (k in 0 until 4) {
+            val a = k * Math.PI * 0.5
+            val c = cos(a).toFloat(); val sn = sin(a).toFloat()
+            cb.line(ghost.x + c * tickIn, ghost.z + sn * tickIn, ghost.x + c * tickOut, ghost.z + sn * tickOut, 0.0045f, 0.0052f, col)
+        }
+    }
+
+    // ------------------------------------------------------------ 小工具
+
+    private fun t(x: Float, y: Float, z: Float): FloatArray = GlMath.translation(x, y, z)
+    private fun s(x: Float, y: Float, z: Float): FloatArray = GlMath.scaling(x, y, z)
+    private fun mul(a: FloatArray, b: FloatArray): FloatArray = GlMath.multiply(a, b)
+    private fun lerp(a: Float, b: Float, k: Float): Float = a + (b - a) * k
+
+    companion object {
+        private const val POOL_TORUS_TUBE = 0.0105f
+        private const val POOL_TORUS_MAJOR = PoolSpec.HOLE_R.toFloat() + POOL_TORUS_TUBE
+        private const val POOL_BRASS_TUBE = 0.0026f
+        private const val POOL_BRASS_MAJOR = PoolSpec.HOLE_R.toFloat() + 0.0024f
+        private const val CUE_LENGTH = 1.42f
+        private const val SINK_MS = 430f
+        private const val CUE_CONTACT_SECONDS = 0.07f
+        private const val CUE_ANIM_SECONDS = 0.52f
+
+        private val LIT_VERTEX = """
+            #version 300 es
+            uniform mat4 uViewProj;
+            uniform mat4 uModel;
+            in vec3 aPos;
+            in vec3 aNormal;
+            in vec2 aUv;
+            out vec3 vWorldPos;
+            out vec3 vNormal;
+            out vec2 vUv;
+            void main() {
+                vec4 wp = uModel * vec4(aPos, 1.0);
+                vWorldPos = wp.xyz;
+                vNormal = mat3(uModel) * aNormal;
+                vUv = aUv;
+                gl_Position = uViewProj * wp;
+            }
+        """.trimIndent()
+
+        private val LIT_FRAGMENT = """
+            #version 300 es
+            precision highp float;
+            in vec3 vWorldPos;
+            in vec3 vNormal;
+            in vec2 vUv;
+            uniform sampler2D uTex;
+            uniform float uUseTex;
+            uniform vec2 uUvScale;
+            uniform vec4 uTint;
+            uniform float uAlpha;
+            uniform vec3 uCamPos;
+            uniform vec3 uL0;
+            uniform vec3 uL1;
+            uniform vec3 uL2;
+            uniform vec3 uLightColor;
+            uniform float uSpec;
+            uniform float uShininess;
+            uniform float uEnv;
+            uniform float uMetal;
+            uniform float uCoat;
+            uniform float uFog;
+            uniform vec3 uEmissive;
+            uniform vec3 uRimColor;
+            uniform float uRim;
+            out vec4 outColor;
+
+            float specAt(vec3 N, vec3 L, vec3 V, float shin) {
+                vec3 H = normalize(L + V);
+                return pow(max(dot(N, H), 0.0), shin) * max(dot(N, L), 0.0);
+            }
+
+            // 程序化“台球厅”环境：暗色室内 + 顶部暖色柔光灯带
+            vec3 envSample(vec3 d) {
+                float up = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+                vec3 c = mix(vec3(0.018, 0.024, 0.028), vec3(0.085, 0.075, 0.060), smoothstep(0.08, 0.92, up));
+                vec3 l0 = normalize(vec3(-0.42, 0.78, 0.30));
+                vec3 l1 = normalize(vec3(0.44, 0.78, -0.30));
+                vec3 l2 = normalize(vec3(0.02, 0.90, 0.16));
+                float s0 = pow(max(dot(d, l0), 0.0), 11.0);
+                float s1 = pow(max(dot(d, l1), 0.0), 11.0);
+                float s2 = pow(max(dot(d, l2), 0.0), 22.0);
+                c += vec3(1.0, 0.86, 0.66) * (s0 * 1.15 + s1 * 1.00 + s2 * 1.00);
+                float band = pow(max(d.y, 0.0), 6.0) * (0.40 + 0.60 * (1.0 - abs(d.x) * 0.7));
+                c += vec3(0.32, 0.26, 0.19) * band;
+                // 台呢的绿色反光从下方弹回球体/木框底面
+                c += vec3(0.045, 0.20, 0.13) * smoothstep(0.06, -0.65, d.y) * 0.60;
+                return c;
+            }
+
+            void main() {
+                vec4 base = uTint;
+                if (uUseTex > 0.5) {
+                    vec4 tex = texture(uTex, vUv * uUvScale);
+                    base.rgb *= tex.rgb;
+                    base.a *= tex.a;
+                }
+                vec3 N = normalize(vNormal);
+                vec3 V = normalize(uCamPos - vWorldPos);
+                float ndv = max(dot(N, V), 0.0);
+
+                vec3 L0 = uL0 - vWorldPos;
+                float d0sq = dot(L0, L0);
+                float d0 = sqrt(d0sq);
+                L0 /= max(d0, 0.0001);
+                float att0 = 1.0 / (0.55 + 0.68 * d0sq);
+
+                vec3 L1 = uL1 - vWorldPos;
+                float d1sq = dot(L1, L1);
+                float d1 = sqrt(d1sq);
+                L1 /= max(d1, 0.0001);
+                float att1 = 1.0 / (0.55 + 0.68 * d1sq);
+
+                vec3 L2 = uL2 - vWorldPos;
+                float d2sq = dot(L2, L2);
+                float d2 = sqrt(d2sq);
+                L2 /= max(d2, 0.0001);
+                float att2 = 1.0 / (0.55 + 0.68 * d2sq);
+
+                float ndl0 = max(dot(N, L0), 0.0);
+                float ndl1 = max(dot(N, L1), 0.0);
+                float ndl2 = max(dot(N, L2), 0.0);
+
+                float diff = ndl0 * att0 + ndl1 * att1 + ndl2 * att2;
+                float sp = (specAt(N, L0, V, uShininess) * att0
+                          + specAt(N, L1, V, uShininess) * att1
+                          + specAt(N, L2, V, uShininess) * att2) * uSpec;
+                float spCoat = (specAt(N, L0, V, uShininess * 4.5) * att0
+                              + specAt(N, L1, V, uShininess * 4.5) * att1
+                              + specAt(N, L2, V, uShininess * 4.5) * att2) * uCoat;
+                // 宽而柔的次级高光晕，模拟镜头辉光/清漆漫反射，让高光更有“照片感”
+                float softShin = max(uShininess * 0.24, 2.0);
+                float spSoft = (specAt(N, L0, V, softShin) * att0
+                              + specAt(N, L1, V, softShin) * att1
+                              + specAt(N, L2, V, softShin) * att2) * uCoat * 0.16;
+
+                // 半球环境光：顶部偏暖、底部偏冷暗
+                vec3 hemi = mix(vec3(0.045, 0.055, 0.072), vec3(0.175, 0.160, 0.135), N.y * 0.5 + 0.5);
+                vec3 col = base.rgb * (hemi + diff * uLightColor);
+                col += (vec3(sp) + vec3(spCoat) + vec3(spSoft)) * uLightColor;
+
+                // 冷色补光（模拟相机侧/球厅环境漫反射），让朝向镜头的球面与球杆更立体
+                vec3 Lfill = normalize(vec3(-0.42, 0.38, 0.30));
+                col += base.rgb * vec3(0.145, 0.165, 0.195) * max(dot(N, Lfill), 0.0);
+
+                // 环境反射：介电材质菲涅尔 + 金属染色
+                vec3 R = reflect(-V, N);
+                vec3 env = envSample(R);
+                float fres = pow(1.0 - ndv, 4.0);
+                float f0 = mix(0.10, 0.88, uMetal);
+                float envWeight = (f0 + (1.0 - f0) * fres) * uEnv;
+                vec3 envCol = env * mix(vec3(1.0), base.rgb * 1.8 + 0.15, uMetal);
+                col += envCol * envWeight;
+
+                // 细微轮廓光
+                col += uRimColor * pow(1.0 - ndv, 3.0) * uRim;
+                col += uEmissive;
+
+                // 远处雾化到暗色背景
+                float dist = length(vWorldPos - uCamPos);
+                float fog = smoothstep(6.2, 13.5, dist) * uFog;
+                col = mix(col, vec3(0.008, 0.016, 0.013), fog);
+
+                // 轻微高光肩部压缩，避免过曝
+                col = col / (1.0 + max(col - vec3(0.86), vec3(0.0)) * 0.55);
+                outColor = vec4(col, base.a * uAlpha);
+            }
+        """.trimIndent()
+
+        private val UNLIT_VERTEX = """
+            #version 300 es
+            uniform mat4 uViewProj;
+            uniform mat4 uModel;
+            in vec3 aPos;
+            in vec2 aUv;
+            out vec2 vUv;
+            void main() {
+                vUv = aUv;
+                gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
+            }
+        """.trimIndent()
+
+        private val UNLIT_FRAGMENT = """
+            #version 300 es
+            precision mediump float;
+            in vec2 vUv;
+            uniform sampler2D uTex;
+            uniform vec4 uColor;
+            out vec4 outColor;
+            void main() {
+                outColor = texture(uTex, vUv) * uColor;
+            }
+        """.trimIndent()
+
+        private val VIGNETTE_VERTEX = """
+            #version 300 es
+            void main() {
+                vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+                gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+            }
+        """.trimIndent()
+
+        private val VIGNETTE_FRAGMENT = """
+            #version 300 es
+            precision mediump float;
+            uniform vec2 uResolution;
+            out vec4 outColor;
+            void main() {
+                vec2 p = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
+                float r = length(vec2(p.x * 0.92, p.y * 0.64));
+                float a = smoothstep(0.55, 1.22, r) * 0.56;
+                outColor = vec4(0.004, 0.010, 0.008, clamp(a, 0.0, 0.60));
+            }
+        """.trimIndent()
+
+        private val COLOR_VERTEX = """
+            #version 300 es
+            uniform mat4 uViewProj;
+            in vec3 aPos;
+            in vec4 aColor;
+            out vec4 vColor;
+            void main() {
+                vColor = aColor;
+                gl_Position = uViewProj * vec4(aPos, 1.0);
+            }
+        """.trimIndent()
+
+        private val COLOR_FRAGMENT = """
+            #version 300 es
+            precision mediump float;
+            in vec4 vColor;
+            out vec4 outColor;
+            void main() {
+                outColor = vColor;
+            }
+        """.trimIndent()
+    }
+}

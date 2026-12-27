@@ -1,0 +1,591 @@
+package com.hfq.poolball
+
+import android.app.Application
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.hfq.poolball.ai.AiPlan
+import com.hfq.poolball.ai.PoolAi
+import com.hfq.poolball.data.AppSettings
+import com.hfq.poolball.data.CareerStats
+import com.hfq.poolball.data.PoolStore
+import com.hfq.poolball.data.SoundFx
+import com.hfq.poolball.game.Difficulty
+import com.hfq.poolball.game.GameMode
+import com.hfq.poolball.game.Phase
+import com.hfq.poolball.game.Players
+import com.hfq.poolball.game.PoolMatch
+import com.hfq.poolball.game.WinReason
+import com.hfq.poolball.physics.PhysicsSound
+import com.hfq.poolball.physics.PoolSpec
+import com.hfq.poolball.physics.SoundKind
+import com.hfq.poolball.ui.AppScreen
+import com.hfq.poolball.ui.Banner
+import com.hfq.poolball.ui.GameUi
+import com.hfq.poolball.ui.HomeUi
+import com.hfq.poolball.ui.PoolUi
+import com.hfq.poolball.ui.gl.BallSnap
+import com.hfq.poolball.ui.gl.GuideSnap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.Random
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/** 供 GL 出杆动画使用的最近一次击球信息（击球瞬间的母球位置与方向）。 */
+private data class StrikeInfo(
+    val cueX: Float,
+    val cueZ: Float,
+    val dirX: Float,
+    val dirZ: Float,
+    val power: Float,
+    val side: Float,
+    val top: Float,
+)
+
+/**
+ * 全局 ViewModel：首页/对局路由、对局循环（固定物理子步）、人类输入（瞄准/力度/旋转/放球）、
+ * AI 后台推演、音效、自动存档与生涯统计。离开 Activity 重建时仍保留整局状态。
+ */
+class PoolViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = PoolStore(app)
+    private val sfx = SoundFx(app)
+
+    private var settings: AppSettings = store.loadSettings()
+    private var career: CareerStats = store.loadCareer()
+
+    private var screen: AppScreen = AppScreen.HOME
+    private var match: PoolMatch? = null
+    private var matchSerial: Long = 0L
+    private var nextSerial: Long = 1L
+
+    private var aimAngleRad: Double = 0.0
+    private var power: Float = 0.62f
+    private var sideTip: Float = 0.0f
+    private var topTip: Float = 0.0f
+
+    private var banner: Banner? = null
+    private var bannerSeq: Long = 0L
+    private var lastStrike: StrikeInfo? = null
+    private var careerRecordedFor: Long = -1L
+
+    private var aiJob: Job? = null
+    @Volatile
+    private var foreground: Boolean = false
+    private var lastPublishNanos: Long = 0L
+
+    private val _ui = mutableStateOf(
+        PoolUi(
+            screen = AppScreen.HOME,
+            home = HomeUi(settings, career),
+            game = null,
+        ),
+    )
+    val ui: State<PoolUi> = _ui
+
+    init {
+        restoreSavedGame()
+        startTicker()
+    }
+
+    // ------------------------------------------------------------ 生命周期
+
+    fun onForeground() {
+        foreground = true
+        val m = match
+        if (screen == AppScreen.GAME && m != null && m.phase == Phase.AI_THINKING &&
+            m.currentPlayer == Players.AI && m.winner == null && aiJob?.isActive != true
+        ) {
+            scheduleAiTurn()
+        }
+        publish()
+    }
+
+    fun onBackground() {
+        foreground = false
+        aiJob?.cancel()
+        aiJob = null
+    }
+
+    override fun onCleared() {
+        aiJob?.cancel()
+        sfx.release()
+        super.onCleared()
+    }
+
+    // ------------------------------------------------------------ 恢复与循环
+
+    private fun restoreSavedGame() {
+        val saved = store.loadSavedMatch()
+        if (saved != null && saved.winner == null) {
+            match = saved
+            matchSerial = nextSerial++
+            careerRecordedFor = -1L
+            screen = AppScreen.GAME
+            banner = null
+            lastStrike = null
+            power = 0.62f
+            sideTip = 0f
+            topTip = 0f
+            // 恢复后的稳定状态：人类 AIM 重置一个合法初始瞄准；放球状态修正非法位置
+            if (saved.phase == Phase.AIM && saved.currentPlayer == Players.HUMAN) {
+                suggestAim(forceNearest = true)
+            } else if (saved.phase == Phase.PLACE_CUE) {
+                if (!saved.isPlacementValid()) saved.resetPlacementSuggestion()
+                aimAngleRad = nearestTargetAngle(saved) ?: aimAngleRad
+            }
+            publish()
+        } else {
+            if (saved != null) store.clearSavedMatch()
+            publish()
+        }
+    }
+
+    private fun startTicker() {
+        viewModelScope.launch {
+            var last = System.nanoTime()
+            while (isActive) {
+                delay(8)
+                val now = System.nanoTime()
+                val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.05)
+                last = now
+                if (!foreground) continue
+                val m = match ?: continue
+                if (screen != AppScreen.GAME) continue
+                if (m.phase == Phase.MOVING) {
+                    val before = m.resultSeq
+                    m.advance(dt)
+                    drainPhysicsSounds()
+                    if (m.resultSeq != before) {
+                        onShotResolved(m)
+                        publish()
+                    } else if (now - lastPublishNanos >= 15_000_000L) {
+                        publish()
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 对局开始/结束
+
+    private fun newSeed(): Long {
+        val r = Random()
+        var seed = r.nextLong()
+        if (seed == 0L) seed = 20261227L
+        return seed
+    }
+
+    private fun startMatchInternal(mode: GameMode, difficulty: Difficulty) {
+        aiJob?.cancel()
+        aiJob = null
+        val m = PoolMatch(mode, difficulty, newSeed())
+        match = m
+        matchSerial = nextSerial++
+        careerRecordedFor = -1L
+        screen = AppScreen.GAME
+        banner = null
+        lastStrike = null
+        aimAngleRad = 0.0
+        power = 0.62f
+        sideTip = 0f
+        topTip = 0f
+        if (m.phase == Phase.PLACE_CUE && !m.isPlacementValid()) m.resetPlacementSuggestion()
+        store.saveMatch(m)
+        publish()
+    }
+
+    fun startMatch(practice: Boolean, difficulty: Difficulty) {
+        settings = settings.copy(practiceMode = practice, difficulty = difficulty)
+        store.saveSettings(settings)
+        playClick()
+        startMatchInternal(if (practice) GameMode.PRACTICE else GameMode.MATCH, difficulty)
+    }
+
+    /** 菜单/结算：按当前模式与难度重新开一局（新摆球随机种子）。 */
+    fun restartCurrent() {
+        val m = match ?: return
+        val mode = if (m.isPractice()) GameMode.PRACTICE else GameMode.MATCH
+        playClick()
+        startMatchInternal(mode, m.difficulty)
+    }
+
+    /** 离开对局返回大厅并清除自动存档。 */
+    fun leaveToHome() {
+        aiJob?.cancel()
+        aiJob = null
+        store.clearSavedMatch()
+        match = null
+        screen = AppScreen.HOME
+        banner = null
+        lastStrike = null
+        publish()
+    }
+
+    fun updateSettings(s: AppSettings) {
+        settings = s
+        store.saveSettings(s)
+        publish()
+    }
+
+    fun playClick() {
+        if (settings.soundEnabled) sfx.play(R.raw.sfx_ui_click, 0.35f, 1f)
+    }
+
+    // ------------------------------------------------------------ 人类输入
+
+    private fun cueDir(): Pair<Float, Float> = cos(aimAngleRad).toFloat() to sin(aimAngleRad).toFloat()
+
+    private fun nearestTargetAngle(m: PoolMatch): Double? {
+        val cue = m.world.cue()
+        if (cue.pocketed) return null
+        val targets = m.legalTargets(Players.HUMAN).filter { !m.world.balls[it].pocketed }
+        if (targets.isEmpty()) return null
+        val t = targets.minByOrNull { id ->
+            val b = m.world.balls[id]
+            hypot(b.x - cue.x, b.z - cue.z)
+        } ?: return null
+        val b = m.world.balls[t]
+        return atan2(b.z - cue.z, b.x - cue.x)
+    }
+
+    /** 若当前方向仍能第一颗打到合法目标则保留；否则重新对准最近的合法目标球。 */
+    private fun suggestAim(forceNearest: Boolean) {
+        val m = match ?: return
+        val cue = m.world.cue()
+        if (cue.pocketed) return
+        val targets = m.legalTargets(Players.HUMAN)
+        if (targets.isEmpty()) return
+        if (!forceNearest) {
+            val (dx, dz) = cueDir()
+            val g = m.aimGuide(dx.toDouble(), dz.toDouble())
+            if (g.hitBallId != -1 && g.hitBallId in targets) return
+        }
+        nearestTargetAngle(m)?.let { aimAngleRad = it }
+    }
+
+    /** 单指在台面拖动/点击：母球朝触点方向瞄准。 */
+    fun aimAtTable(worldX: Float, worldZ: Float) {
+        val m = match ?: return
+        if (screen != AppScreen.GAME || m.phase != Phase.AIM || m.currentPlayer != Players.HUMAN) return
+        val cue = m.world.cue()
+        if (cue.pocketed) return
+        val dx = worldX - cue.x.toFloat()
+        val dz = worldZ - cue.z.toFloat()
+        if (hypot(dx, dz) < 0.055f) return // 太靠近母球，避免角度乱跳
+        aimAngleRad = atan2(dz.toDouble(), dx.toDouble())
+        publish()
+    }
+
+    /** 微调瞄准：负数为向左（-Z 方向），正数为向右。 */
+    fun nudgeAim(deltaDeg: Double) {
+        val m = match ?: return
+        if (screen != AppScreen.GAME || m.phase != Phase.AIM || m.currentPlayer != Players.HUMAN) return
+        aimAngleRad += Math.toRadians(deltaDeg)
+        publish()
+    }
+
+    fun setPower(p: Float) {
+        val v = p.coerceIn(0.04f, 1f)
+        if (v == power) return
+        power = v
+        val m = match
+        if (screen == AppScreen.GAME && m != null && m.phase == Phase.AIM && m.currentPlayer == Players.HUMAN) publish()
+    }
+
+    /** 设置杆尖偏心（单位 R，范围 ±0.52，径向不超过 0.52）。 */
+    fun setSpin(side: Float, top: Float) {
+        var s = side.coerceIn(-PoolSpec.MAX_TIP_OFFSET.toFloat(), PoolSpec.MAX_TIP_OFFSET.toFloat())
+        var t = top.coerceIn(-PoolSpec.MAX_TIP_OFFSET.toFloat(), PoolSpec.MAX_TIP_OFFSET.toFloat())
+        val r = hypot(s, t)
+        if (r > PoolSpec.MAX_TIP_OFFSET) {
+            val k = PoolSpec.MAX_TIP_OFFSET.toFloat() / r
+            s *= k; t *= k
+        }
+        if (s == sideTip && t == topTip) return
+        sideTip = s
+        topTip = t
+        val m = match
+        if (screen == AppScreen.GAME && m != null && m.phase == Phase.AIM && m.currentPlayer == Players.HUMAN) publish()
+    }
+
+    /** 单指在台面拖动自由球预览位置（引擎自动夹到合法范围）。 */
+    fun placeAtTable(worldX: Float, worldZ: Float) {
+        val m = match ?: return
+        if (screen != AppScreen.GAME || m.phase != Phase.PLACE_CUE || m.currentPlayer != Players.HUMAN) return
+        m.movePlacement(worldX.toDouble(), worldZ.toDouble())
+        publish()
+    }
+
+    fun confirmPlacement() {
+        val m = match ?: return
+        if (screen != AppScreen.GAME || m.phase != Phase.PLACE_CUE || m.currentPlayer != Players.HUMAN) return
+        if (m.confirmPlacement()) {
+            playClick()
+            suggestAim(forceNearest = true)
+            store.saveMatch(m)
+            publish()
+        }
+    }
+
+    fun shoot() {
+        val m = match ?: return
+        if (screen != AppScreen.GAME || m.phase != Phase.AIM || m.currentPlayer != Players.HUMAN) return
+        if (m.world.cue().pocketed) return
+        // 出杆前保存稳定局面：若进程在球滚动中被杀，重开回到击球前同一状态
+        store.saveMatch(m)
+        banner = null
+        val (dx, dz) = cueDir()
+        val cue = m.world.cue()
+        val p = power.coerceIn(0.04f, 1f)
+        val info = StrikeInfo(cue.x.toFloat(), cue.z.toFloat(), dx, dz, p, sideTip, topTip)
+        if (!m.strike(dx.toDouble(), dz.toDouble(), p.toDouble(), sideTip.toDouble(), topTip.toDouble())) return
+        lastStrike = info
+        if (settings.soundEnabled) {
+            sfx.play(R.raw.sfx_cue_strike, 0.42f + 0.52f * p, 0.96f + 0.08f * p)
+        }
+        drainPhysicsSounds()
+        publish()
+    }
+
+    fun dismissBanner(id: Long) {
+        if (banner?.id == id) {
+            banner = null
+            if (screen == AppScreen.GAME) publish()
+        }
+    }
+
+    // ------------------------------------------------------------ 一杆结算
+
+    private fun onShotResolved(m: PoolMatch) {
+        if (screen != AppScreen.GAME) return
+        val practice = m.isPractice()
+        if (!practice) {
+            val potted = m.lastPotted.count { it in 1..15 }
+            career = career.withShot(potted, m.lastShotFoul)
+            store.saveCareer(career)
+        }
+        if (m.phase == Phase.GAME_OVER && m.winner != null) {
+            if (!practice && careerRecordedFor != matchSerial) {
+                val humanWon = m.winner == Players.HUMAN
+                career = career.withMatchResult(humanWon, humanWon && m.winReason == WinReason.LEGAL_EIGHT)
+                store.saveCareer(career)
+                careerRecordedFor = matchSerial
+            }
+            store.clearSavedMatch()
+            banner = null
+            if (settings.soundEnabled) {
+                if (m.winner == Players.HUMAN) sfx.play(R.raw.sfx_win, 0.85f, 1f)
+                else sfx.play(R.raw.sfx_lose, 0.8f, 1f)
+            }
+            lastPublishNanos = System.nanoTime()
+            return
+        }
+        banner = if (m.lastShotNotices.isNotEmpty()) Banner(++bannerSeq, m.lastShotNotices) else null
+        // 结算后的稳定阶段立即落盘（击杀进程可恢复到当前回合）
+        store.saveMatch(m)
+        when (m.phase) {
+            Phase.AI_THINKING -> if (foreground) scheduleAiTurn()
+            Phase.AIM -> if (m.currentPlayer == Players.HUMAN) suggestAim(forceNearest = false)
+            Phase.PLACE_CUE -> if (m.currentPlayer == Players.HUMAN) {
+                if (!m.isPlacementValid()) m.resetPlacementSuggestion()
+                nearestTargetAngle(m)?.let { aimAngleRad = it }
+            }
+            else -> {}
+        }
+        lastPublishNanos = System.nanoTime()
+    }
+
+    // ------------------------------------------------------------ AI 回合
+
+    private fun scheduleAiTurn() {
+        val m = match ?: return
+        if (screen != AppScreen.GAME || m.currentPlayer != Players.AI || m.phase != Phase.AI_THINKING || m.winner != null) return
+        aiJob?.cancel()
+        val serial = matchSerial
+        val expectedShotCount = m.shotCount
+        val base = m.deepCopy(silent = true)
+        val seed = m.seed * 31L + expectedShotCount * 0x9E3779B9L +
+            (m.aiGroup?.index?.toLong() ?: 7L) * 131L + (if (m.ballInHand) 977L else 0L) + m.breakDone.hashCode()
+        val thinkMs = when (m.difficulty) {
+            Difficulty.EASY -> 520L + (seed and 0xFFL)
+            Difficulty.NORMAL -> 760L + (seed and 0x7FL)
+            Difficulty.HARD -> 900L + (seed and 0x7FL)
+        }
+        aiJob = viewModelScope.launch {
+            val startMs = System.currentTimeMillis()
+            val plan: AiPlan = async(Dispatchers.Default) {
+                PoolAi.plan(base, Random(seed))
+            }.await()
+            val used = System.currentTimeMillis() - startMs
+            if (used < thinkMs) delay(thinkMs - used)
+            // 回到主线程后核对对局未被替换/切换
+            val live = match ?: return@launch
+            if (!isActive) return@launch
+            if (serial != matchSerial || live.currentPlayer != Players.AI || live.phase != Phase.AI_THINKING ||
+                live.shotCount != expectedShotCount || live.winner != null
+            ) return@launch
+            if (live.ballInHand) {
+                val px = plan.placeX ?: live.placeX
+                val pz = plan.placeZ ?: live.placeZ
+                live.movePlacement(px, pz)
+                if (!live.isPlacementValid()) live.resetPlacementSuggestion()
+                live.confirmPlacement()
+            }
+            if (live.currentPlayer == Players.AI && live.phase == Phase.AI_THINKING) {
+                val cue = live.world.cue()
+                val info = StrikeInfo(
+                    cue.x.toFloat(), cue.z.toFloat(),
+                    plan.dirX.toFloat(), plan.dirZ.toFloat(),
+                    plan.power.toFloat(), plan.sideTip.toFloat(), plan.topTip.toFloat(),
+                )
+                if (live.strike(plan.dirX, plan.dirZ, plan.power, plan.sideTip, plan.topTip)) {
+                    lastStrike = info
+                    if (settings.soundEnabled) {
+                        sfx.play(R.raw.sfx_cue_strike, 0.42f + 0.52f * plan.power.toFloat(), 0.96f + 0.08f * plan.power.toFloat())
+                    }
+                    drainPhysicsSounds()
+                }
+            }
+            publish()
+        }
+    }
+
+    // ------------------------------------------------------------ 音效
+
+    private fun drainPhysicsSounds() {
+        val sounds: List<PhysicsSound> = match?.world?.drainSounds() ?: return
+        if (!settings.soundEnabled || sounds.isEmpty()) return
+        val picked = sounds.sortedByDescending { it.intensity }.take(5)
+        for (s in picked) {
+            val i = s.intensity.toFloat().coerceIn(0f, 1f)
+            when (s.kind) {
+                SoundKind.BALL_HIT -> sfx.play(R.raw.sfx_ball_hit, 0.20f + 0.68f * i, 0.94f + 0.14f * i)
+                SoundKind.CUSHION -> sfx.play(R.raw.sfx_cushion, 0.18f + 0.62f * i, 0.93f + 0.12f * i)
+                SoundKind.POCKET -> sfx.play(R.raw.sfx_pocket, 0.86f, 1f)
+                SoundKind.CUE_STRIKE -> sfx.play(R.raw.sfx_cue_strike, 0.42f + 0.52f * i, 1f)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 发布 UI 状态
+
+    private fun publish() {
+        lastPublishNanos = System.nanoTime()
+        val m = match
+        val game = if (screen == AppScreen.GAME && m != null) buildGameUi(m) else null
+        _ui.value = PoolUi(
+            screen = screen,
+            home = HomeUi(settings = settings, career = career),
+            game = game,
+        )
+    }
+
+    private fun buildGameUi(m: PoolMatch): GameUi {
+        val balls = m.world.balls.map { b ->
+            BallSnap(
+                id = b.id,
+                x = b.x.toFloat(), z = b.z.toFloat(),
+                qw = b.qw.toFloat(), qx = b.qx.toFloat(), qy = b.qy.toFloat(), qz = b.qz.toFloat(),
+                pocketed = b.pocketed, pocketIndex = b.pocketIndex,
+            )
+        }
+        val cue = m.world.cue()
+        val active = m.activeObjectBalls()
+        val hg = m.humanGroup
+        val ag = m.aiGroup
+        val remainingHuman = if (hg != null) active.filter { PoolSpec.groupOf(it) == hg.index } else emptyList()
+        val remainingAi = if (ag != null) active.filter { PoolSpec.groupOf(it) == ag.index } else emptyList()
+
+        val humanAiming = m.phase == Phase.AIM && m.currentPlayer == Players.HUMAN && !cue.pocketed
+        val dirX = cos(aimAngleRad)
+        val dirZ = sin(aimAngleRad)
+        var guide: GuideSnap? = null
+        if (humanAiming && settings.guideEnabled) {
+            val g = m.aimGuide(dirX, dirZ)
+            val legal = g.hitBallId == -1 || m.isLegalFirstHit(g.hitBallId, Players.HUMAN)
+            guide = GuideSnap(g, legal)
+        }
+        val legalTargets = if (m.currentPlayer == Players.HUMAN) m.legalTargets(Players.HUMAN) else emptyList()
+        val st = lastStrike
+        return GameUi(
+            matchId = matchSerial,
+            practice = m.isPractice(),
+            difficulty = m.difficulty,
+            balls = balls,
+            cueX = cue.x.toFloat(), cueZ = cue.z.toFloat(), cuePocketed = cue.pocketed,
+            phase = m.phase,
+            currentPlayer = m.currentPlayer,
+            humanGroup = hg, aiGroup = ag,
+            openTable = hg == null && ag == null,
+            breakDone = m.breakDone,
+            winner = m.winner, winReason = m.winReason,
+            ballInHand = m.ballInHand,
+            kitchenOnly = m.kitchenOnly,
+            placeX = m.placeX.toFloat(), placeZ = m.placeZ.toFloat(),
+            placeValid = m.isPlacementValid(m.placeX, m.placeZ),
+            aimAngleRad = aimAngleRad.toFloat(),
+            power = power,
+            sideTip = sideTip, topTip = topTip,
+            guide = guide,
+            legalTargets = legalTargets,
+            remainingHuman = remainingHuman,
+            remainingAi = remainingAi,
+            pottedCount = 15 - active.size,
+            shots = m.shotCount,
+            log = m.log.toList(),
+            banner = banner,
+            shotSeq = m.shotCount,
+            shotCueX = st?.cueX ?: cue.x.toFloat(),
+            shotCueZ = st?.cueZ ?: cue.z.toFloat(),
+            shotDirX = st?.dirX ?: dirX.toFloat(),
+            shotDirZ = st?.dirZ ?: dirZ.toFloat(),
+            shotPower = st?.power ?: power,
+            shotSide = st?.side ?: sideTip,
+            shotTop = st?.top ?: topTip,
+        )
+    }
+
+    // ------------------------------------------------------------ 调试自动化钩子（仅 debug 包接收广播）
+
+    fun debugStart(practice: Boolean, difficultyName: String) {
+        val d = runCatching { Difficulty.valueOf(difficultyName.uppercase()) }.getOrDefault(Difficulty.NORMAL)
+        startMatchInternal(if (practice) GameMode.PRACTICE else GameMode.MATCH, d)
+    }
+
+    fun debugShoot(angleDeg: Double?, power: Float?, side: Float?, top: Float?) {
+        val m = match ?: return
+        if (screen != AppScreen.GAME) return
+        if (m.phase == Phase.PLACE_CUE && m.currentPlayer == Players.HUMAN) {
+            if (!m.confirmPlacement()) return
+            suggestAim(forceNearest = true)
+        }
+        if (m.phase != Phase.AIM || m.currentPlayer != Players.HUMAN) return
+        if (angleDeg != null) aimAngleRad = Math.toRadians(angleDeg) else suggestAim(forceNearest = true)
+        if (power != null) this.power = power.coerceIn(0.04f, 1f)
+        if (side != null) this.sideTip = side.coerceIn(-0.52f, 0.52f)
+        if (top != null) this.topTip = top.coerceIn(-0.52f, 0.52f)
+        publish()
+        shoot()
+    }
+
+    fun debugPlace(x: Float, z: Float) {
+        val m = match ?: return
+        if (screen != AppScreen.GAME) return
+        if (m.phase == Phase.PLACE_CUE && m.currentPlayer == Players.HUMAN) {
+            m.movePlacement(x.toDouble(), z.toDouble())
+            if (m.confirmPlacement()) {
+                suggestAim(forceNearest = true)
+                store.saveMatch(m)
+                publish()
+            }
+        }
+    }
+}
