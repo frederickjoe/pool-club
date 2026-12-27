@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,8 +38,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -355,21 +359,37 @@ fun ControlPanel(
     onConfirmPlacement: () -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xE60D241B), Color(0xD9081912))))
-            .border(1.dp, Color.White.copy(alpha = 0.11f), shape)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-    ) {
-        val humanTurn = game.currentPlayer == Players.HUMAN
-        when {
-            game.phase == Phase.PLACE_CUE && humanTurn -> PlaceCuePanel(game, onConfirmPlacement)
-            game.phase == Phase.AIM && humanTurn -> AimPanel(game, onAimLeft, onAimRight, onPower, onSpin, onShoot)
-            game.phase == Phase.AI_THINKING -> ThinkingPanel(game)
-            game.phase == Phase.MOVING -> MovingPanel()
-            else -> ThinkingPanel(game)
+    val humanTurn = game.currentPlayer == Players.HUMAN
+    var spinDragging by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Brush.verticalGradient(listOf(Color(0xE60D241B), Color(0xD9081912))))
+                .border(1.dp, Color.White.copy(alpha = 0.11f), shape)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+        ) {
+            when {
+                game.phase == Phase.PLACE_CUE && humanTurn -> PlaceCuePanel(game, onConfirmPlacement)
+                game.phase == Phase.AIM && humanTurn -> AimPanel(
+                    game, onAimLeft, onAimRight, onPower, onSpin, onShoot,
+                    onSpinDragging = { spinDragging = it },
+                )
+                game.phase == Phase.AI_THINKING -> ThinkingPanel(game)
+                game.phase == Phase.MOVING -> MovingPanel()
+                else -> ThinkingPanel(game)
+            }
+        }
+        // 手指按住旋转盘时，在面板上方弹出放大镜，避免红点被手指完全遮住
+        if (spinDragging && game.phase == Phase.AIM && humanTurn) {
+            SpinLoupe(
+                side = game.sideTip,
+                top = game.topTip,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 8.dp, y = (-152).dp),
+            )
         }
     }
 }
@@ -413,6 +433,7 @@ private fun AimPanel(
     onPower: (Float) -> Unit,
     onSpin: (Float, Float) -> Unit,
     onShoot: () -> Unit,
+    onSpinDragging: (Boolean) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         val baseTarget = targetGroupText(game)
@@ -465,7 +486,10 @@ private fun AimPanel(
         Spacer(Modifier.height(2.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(86.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                SpinPad(side = game.sideTip, top = game.topTip, size = 78.dp, onSpin = onSpin)
+                SpinPad(
+                    side = game.sideTip, top = game.topTip, size = 78.dp,
+                    onSpin = onSpin, onDraggingChange = onSpinDragging,
+                )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = spinLabel(game.sideTip, game.topTip),
@@ -649,7 +673,7 @@ fun PowerSlider(
     }
 }
 
-/** 母球击球点旋转盘：拖动红点设置高低杆与左右塞。 */
+/** 母球击球点旋转盘：拖动红点设置高低杆与左右塞；按住时回调 [onDraggingChange]。 */
 @Composable
 fun SpinPad(
     side: Float,
@@ -657,8 +681,10 @@ fun SpinPad(
     size: Dp,
     onSpin: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
+    onDraggingChange: (Boolean) -> Unit = {},
 ) {
     val latestOnSpin by rememberUpdatedState(onSpin)
+    val latestOnDragging by rememberUpdatedState(onDraggingChange)
     val desc = stringResource(R.string.cd_spin_pad)
     Canvas(
         modifier = modifier
@@ -676,11 +702,16 @@ fun SpinPad(
                         latestOnSpin(nx * 0.52f, -ny * 0.52f)
                     }
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    emit(down.position)
-                    down.consume()
-                    drag(down.id) { change ->
-                        emit(change.position)
-                        change.consume()
+                    latestOnDragging(true)
+                    try {
+                        emit(down.position)
+                        down.consume()
+                        drag(down.id) { change ->
+                            emit(change.position)
+                            change.consume()
+                        }
+                    } finally {
+                        latestOnDragging(false)
                     }
                 }
             },
@@ -688,31 +719,78 @@ fun SpinPad(
         val cx = this.size.width / 2f
         val cy = this.size.height / 2f
         val ballR = minOf(cx, cy) - 3.dp.toPx()
-        // 阴影
-        drawCircle(Color.Black.copy(alpha = 0.32f), ballR + 1.dp.toPx(), Offset(cx, cy + 1.8.dp.toPx()))
-        // 母球底色
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFFFFFFF), Color(0xFFF4EFE2), Color(0xFFC7BEA9)),
-                center = Offset(cx - ballR * 0.30f, cy - ballR * 0.34f),
-                radius = ballR * 1.5f,
-            ),
-            radius = ballR,
-            center = Offset(cx, cy),
+        drawSpinVisual(cx, cy, ballR, side, top)
+    }
+}
+
+/** 旋转盘/放大镜共用的母球与红点绘制。 */
+private fun DrawScope.drawSpinVisual(cx: Float, cy: Float, ballR: Float, side: Float, top: Float) {
+    // 阴影
+    drawCircle(Color.Black.copy(alpha = 0.32f), ballR + 1.dp.toPx(), Offset(cx, cy + 1.8.dp.toPx()))
+    // 母球底色
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF4EFE2), Color(0xFFC7BEA9)),
+            center = Offset(cx - ballR * 0.30f, cy - ballR * 0.34f),
+            radius = ballR * 1.5f,
+        ),
+        radius = ballR,
+        center = Offset(cx, cy),
+    )
+    drawCircle(Color(0xFF2A3B31), ballR, Offset(cx, cy), style = Stroke(1.2.dp.toPx()))
+    // 十字辅助线 + 最大偏移圈
+    val guide = Color(0xFF20332A)
+    drawLine(guide.copy(alpha = 0.22f), Offset(cx - ballR * 0.80f, cy), Offset(cx + ballR * 0.80f, cy), 1.dp.toPx())
+    drawLine(guide.copy(alpha = 0.22f), Offset(cx, cy - ballR * 0.80f), Offset(cx, cy + ballR * 0.80f), 1.dp.toPx())
+    drawCircle(guide.copy(alpha = 0.15f), ballR * 0.64f, Offset(cx, cy), style = Stroke(1.dp.toPx()))
+    drawCircle(guide.copy(alpha = 0.32f), 1.6.dp.toPx(), Offset(cx, cy))
+    // 杆尖红点（外圈带白边，放大镜下也清晰）
+    val mx = cx + (side / 0.52f).coerceIn(-1f, 1f) * ballR * 0.64f
+    val my = cy + (-top / 0.52f).coerceIn(-1f, 1f) * ballR * 0.64f
+    drawCircle(Color.Black.copy(alpha = 0.25f), 6.4.dp.toPx(), Offset(mx, my + 1.dp.toPx()))
+    drawCircle(Color.White.copy(alpha = 0.95f), 6.2.dp.toPx(), Offset(mx, my))
+    drawCircle(Color(0xFFD9342B), 5.2.dp.toPx(), Offset(mx, my))
+    drawCircle(Color(0xFFFF9A8E), 1.9.dp.toPx(), Offset(mx - 1.4.dp.toPx(), my - 1.7.dp.toPx()))
+}
+
+/**
+ * 旋转盘放大镜浮层：手指按住旋转盘时显示在控制面板上方，
+ * 用更大的母球和带白边的红点显示当前击球点，避免手指遮挡。
+ */
+@Composable
+private fun SpinLoupe(side: Float, top: Float, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .width(124.dp)
+            .clip(shape)
+            .background(Color(0xF20C241B))
+            .border(1.dp, PoolColors.Gold.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.ctrl_spin),
+            color = PoolColors.Gold,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp,
         )
-        drawCircle(Color(0xFF2A3B31), ballR, Offset(cx, cy), style = Stroke(1.2.dp.toPx()))
-        // 十字辅助线 + 最大偏移圈
-        val guide = Color(0xFF20332A)
-        drawLine(guide.copy(alpha = 0.22f), Offset(cx - ballR * 0.80f, cy), Offset(cx + ballR * 0.80f, cy), 1.dp.toPx())
-        drawLine(guide.copy(alpha = 0.22f), Offset(cx, cy - ballR * 0.80f), Offset(cx, cy + ballR * 0.80f), 1.dp.toPx())
-        drawCircle(guide.copy(alpha = 0.15f), ballR * 0.64f, Offset(cx, cy), style = Stroke(1.dp.toPx()))
-        drawCircle(guide.copy(alpha = 0.32f), 1.6.dp.toPx(), Offset(cx, cy))
-        // 杆尖红点
-        val mx = cx + (side / 0.52f).coerceIn(-1f, 1f) * ballR * 0.64f
-        val my = cy + (-top / 0.52f).coerceIn(-1f, 1f) * ballR * 0.64f
-        drawCircle(Color.Black.copy(alpha = 0.25f), 6.2.dp.toPx(), Offset(mx, my + 1.dp.toPx()))
-        drawCircle(Color(0xFFD9342B), 5.6.dp.toPx(), Offset(mx, my))
-        drawCircle(Color(0xFFFF9A8E), 2.0.dp.toPx(), Offset(mx - 1.5.dp.toPx(), my - 1.8.dp.toPx()))
+        Spacer(Modifier.height(5.dp))
+        Canvas(Modifier.size(88.dp)) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val ballR = minOf(cx, cy) - 2.dp.toPx()
+            drawSpinVisual(cx, cy, ballR, side, top)
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = spinLabel(side, top),
+            color = PoolColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

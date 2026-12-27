@@ -296,7 +296,8 @@ class PoolOrbitTouchListener(
                     }
                     camera.update(
                         pose.copy(
-                            yawDeg = pose.yawDeg - (dx / width) * 280f,
+                            // 双指右拖 → 场景跟随手指向右旋转（相机绕台向左），与常见 3D 看图/地图方向一致
+                            yawDeg = pose.yawDeg + (dx / width) * 280f,
                             pitchDeg = pose.pitchDeg + (dy / height) * 150f,
                             distance = newDist,
                         ),
@@ -357,7 +358,7 @@ class PoolOrbitTouchListener(
     }
 
     private fun rotateByDrag(event: MotionEvent, dx: Float, dy: Float, width: Float, height: Float) {
-        val yawDelta = -(dx / width) * 300f
+        val yawDelta = (dx / width) * 300f
         val pitchDelta = (dy / height) * 150f
         val pose = camera.poseState.value
         camera.update(

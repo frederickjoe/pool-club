@@ -10,8 +10,11 @@ import com.hfq.poolball.physics.PoolSpec
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
@@ -723,7 +726,77 @@ class PoolRenderer(
         val side: Float,
         val top: Float,
         val lift: Float,
+        /** 杆身仰角（弧度）：杆尾抬高，让球杆越过库边/木框而不“切进”桌面。 */
+        val elevation: Float,
     )
+
+    /**
+     * 计算瞄准时的俯仰角：从杆尖向后沿水平投影找最近离开木框内沿的位置，
+     * 要求该处杆身高度高于木框顶面（若经过袋口铜圈则更高），至少 5.5°。
+     * 普通台面中部击球只需 5.5°；贴库/贴袋击球会自动抬高杆尾（最多约 58°）。
+     */
+    private fun cueElevation(cueX: Float, cueZ: Float, dx: Float, dz: Float, gap: Float, side: Float, top: Float, lift: Float): Float {
+        val r = PoolSpec.BALL_R.toFloat()
+        val rx = -dz
+        val rz = dx
+        val tipX = cueX + rx * side * r - dx * (r + gap)
+        val tipZ = cueZ + rz * side * r - dz * (r + gap)
+        val tipY = r + top * r + lift
+        val visL = PoolSpec.VIS_L.toFloat()
+        val visW = PoolSpec.VIS_W.toFloat()
+        var tEdge = Float.MAX_VALUE
+        // 反向射线 P(t) = tip - dir * t，求离开木框内沿 |x|<=VIS_L, |z|<=VIS_W 的最小时刻
+        if (dx > 1e-4f) {
+            val t = (tipX + visL) / dx
+            if (t > 0.001f) tEdge = min(tEdge, t)
+        } else if (dx < -1e-4f) {
+            val t = (visL - tipX) / (-dx)
+            if (t > 0.001f) tEdge = min(tEdge, t)
+        }
+        if (dz > 1e-4f) {
+            val t = (tipZ + visW) / dz
+            if (t > 0.001f) tEdge = min(tEdge, t)
+        } else if (dz < -1e-4f) {
+            val t = (visW - tipZ) / (-dz)
+            if (t > 0.001f) tEdge = min(tEdge, t)
+        }
+        val base = Math.toRadians(5.5).toFloat()
+        if (tEdge == Float.MAX_VALUE || tEdge > CUE_LENGTH) return base
+        val ex = tipX - dx * tEdge
+        val ez = tipZ - dz * tEdge
+        // 杆身半径约 7~14mm，这里按 11.5mm + 4.5mm 间隙估算
+        var needY = 0.060f + 0.0115f + 0.0045f
+        for (p in PoolSpec.pockets) {
+            if (hypot(ex - p.x.toFloat(), ez - p.z.toFloat()) < 0.108f) {
+                // 袋口铜圈/皮圈顶面约 0.0753m
+                needY = max(needY, 0.0753f + 0.0115f + 0.0055f)
+            }
+        }
+        val t = tEdge.coerceAtLeast(0.045f)
+        val tanReq = ((needY - tipY) / t).coerceAtLeast(0f)
+        val req = atan(tanReq.toDouble()).toFloat()
+        return req.coerceIn(base, Math.toRadians(58.0).toFloat())
+    }
+
+    private fun makeCuePlacement(
+        cueX: Float, cueZ: Float, dirX0: Float, dirZ0: Float,
+        gap: Float, side0: Float, top0: Float, lift: Float,
+    ): CuePlacement? {
+        val len = hypot(dirX0, dirZ0)
+        if (len < 1e-5f) return null
+        val dx = dirX0 / len
+        val dz = dirZ0 / len
+        var side = side0
+        var top = top0
+        val off = hypot(side, top)
+        if (off > 0.55f) {
+            side *= 0.55f / off; top *= 0.55f / off
+        }
+        val elev = cueElevation(cueX, cueZ, dx, dz, gap, side, top, lift)
+        return CuePlacement(cueX, cueZ, dx, dz, gap, side, top, lift, elev)
+    }
+
+    private fun aimGap(power: Float): Float = 0.008f + 0.030f * power.coerceIn(0f, 1f)
 
     /** 当前帧球杆姿态：瞄准时的静态拉杆，或出杆/收杆动画。 */
     private fun currentCuePlacement(snap: PoolSnapshot, now: Long): CuePlacement? {
@@ -733,7 +806,7 @@ class PoolRenderer(
             if (elapsed >= CUE_ANIM_SECONDS) {
                 cueAnim = null
             } else {
-                val pulled = 0.030f + 0.25f * anim.power.coerceIn(0f, 1f)
+                val pulled = aimGap(anim.power)
                 var gap: Float
                 var lift = 0f
                 if (elapsed < CUE_CONTACT_SECONDS) {
@@ -741,50 +814,52 @@ class PoolRenderer(
                     gap = lerp(pulled, 0.004f, k * k)
                 } else {
                     val u = ((elapsed - CUE_CONTACT_SECONDS) / (CUE_ANIM_SECONDS - CUE_CONTACT_SECONDS)).coerceIn(0f, 1f)
-                    gap = 0.004f + 0.34f * u.pow(1.35f)
-                    lift = 0.10f * u
+                    gap = 0.004f + 0.30f * u.pow(1.35f)
+                    lift = 0.09f * u
                 }
-                return CuePlacement(anim.cueX, anim.cueZ, anim.dirX, anim.dirZ, gap, anim.side, anim.top, lift)
+                return makeCuePlacement(anim.cueX, anim.cueZ, anim.dirX, anim.dirZ, gap, anim.side, anim.top, lift)
             }
         }
         if (snap.aiming) {
-            val power = snap.power.coerceIn(0f, 1f)
-            val gap = 0.030f + 0.25f * power
-            return CuePlacement(snap.cueX, snap.cueZ, snap.aimDirX, snap.aimDirZ, gap, snap.sideTip, snap.topTip, 0f)
+            return makeCuePlacement(
+                snap.cueX, snap.cueZ, snap.aimDirX, snap.aimDirZ,
+                aimGap(snap.power), snap.sideTip, snap.topTip, 0f,
+            )
         }
         return null
     }
 
     private fun drawCueIfNeeded(snap: PoolSnapshot, now: Long) {
         val p = currentCuePlacement(snap, now) ?: return
-        val len = hypot(p.dirX, p.dirZ)
-        if (len < 1e-5f) return
-        val dx = p.dirX / len
-        val dz = p.dirZ / len
+        val dx = p.dirX
+        val dz = p.dirZ
         val rx = -dz
         val rz = dx
-        var sTip = p.side
-        var tTip = p.top
-        val off = hypot(sTip, tTip)
-        if (off > 0.55f) {
-            sTip *= 0.55f / off; tTip *= 0.55f / off
-        }
         val r = PoolSpec.BALL_R.toFloat()
-        val offX = rx * sTip * r
-        val offZ = rz * sTip * r
-        val offY = tTip * r
+        val offX = rx * p.side * r
+        val offZ = rz * p.side * r
+        val offY = p.top * r
         val tipX = p.cueX + offX - dx * (r + p.gap)
         val tipY = r + offY + p.lift
         val tipZ = p.cueZ + offZ - dz * (r + p.gap)
-        val buttX = tipX - dx * CUE_LENGTH
-        val buttY = tipY
-        val buttZ = tipZ - dz * CUE_LENGTH
-        val basis = GlMath.basis(Vec3(rx, 0f, rz), Vec3(0f, 1f, 0f), Vec3(dx, 0f, dz), Vec3(buttX, buttY, buttZ))
+        val ce = cos(p.elevation)
+        val se = sin(p.elevation)
+        // 右手正交基：局部 +Z 由杆尾指向杆尖（朝前下方），+X 约向左，+Y 约向上
+        val zAxis = Vec3(dx * ce, -se, dz * ce)
+        val xAxis = GlMath.normalize(GlMath.cross(Vec3(0f, 1f, 0f), zAxis))
+        val yAxis = GlMath.cross(zAxis, xAxis)
+        val butt = Vec3(tipX - zAxis.x * CUE_LENGTH, tipY - zAxis.y * CUE_LENGTH, tipZ - zAxis.z * CUE_LENGTH)
+        val basis = GlMath.basis(xAxis, yAxis, zAxis, butt)
         fun section(startZ: Float): FloatArray = GlMath.multiply(basis, GlMath.translation(0f, 0f, startZ))
+        // 球杆关闭深度测试绘制：杆尾越过库边/木框时自然覆盖在木框之上，不再被木框几何切开造成穿模。
+        // 同时开启背面剔除（圆台网格的外表面绕序在 GL 定义下为顺时针，故剔除 FRONT）：
+        // 否则关闭深度测试后圆柱背面会覆盖受光的正面，导致球杆发黑。
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_FRONT)
         // 握把（深色亚麻缠线）
         drawMesh(cueGrip, section(0f), tintR = 0.085f, tintG = 0.070f, tintB = 0.060f,
             spec = 0.30f, shininess = 18f, env = 0.36f, coat = 0.12f)
-        // 枫木前肢（清漆抛光）
         // 金属接牙环
         drawMesh(cueJoint, section(0.326f), tintR = 0.86f, tintG = 0.82f, tintB = 0.72f,
             spec = 0.95f, shininess = 44f, env = 1.0f, metal = 0.88f, coat = 0.5f)
@@ -797,6 +872,8 @@ class PoolRenderer(
         // 蓝色巧粉皮头
         drawMesh(cueTip, section(1.368f), tintR = 0.20f, tintG = 0.43f, tintB = 0.80f,
             spec = 0.30f, shininess = 24f, env = 0.24f, coat = 0.10f)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     // ------------------------------------------------------------ 半透明层
@@ -894,28 +971,62 @@ class PoolRenderer(
 
     // ------------------------------------------------------------ 球杆投影 / 辅助线 / 自由球标记
 
-    /** 用多层半透明黑线模拟球杆在台呢上的柔和阴影。 */
+    /** 线段裁剪到台呢可玩矩形（Liang–Barsky），避免球杆阴影飘到台外半空。 */
+    private fun clipSegment(
+        x0: Float, z0: Float, x1: Float, z1: Float,
+        minX: Float, maxX: Float, minZ: Float, maxZ: Float,
+    ): FloatArray? {
+        var t0 = 0f
+        var t1 = 1f
+        val dx = x1 - x0
+        val dz = z1 - z0
+        fun clip(p: Float, q: Float): Boolean {
+            if (abs(p) < 1e-9f) return q >= 0f
+            val r = q / p
+            if (p < 0f) {
+                if (r > t1) return false
+                if (r > t0) t0 = r
+            } else {
+                if (r < t0) return false
+                if (r < t1) t1 = r
+            }
+            return true
+        }
+        if (!clip(-dx, x0 - minX)) return null
+        if (!clip(dx, maxX - x0)) return null
+        if (!clip(-dz, z0 - minZ)) return null
+        if (!clip(dz, maxZ - z0)) return null
+        if (t0 > t1) return null
+        return floatArrayOf(x0 + dx * t0, z0 + dz * t0, x0 + dx * t1, z0 + dz * t1)
+    }
+
+    /** 用多层半透明黑线模拟球杆在台呢上的柔和阴影（只落在台面内，不飘到台外）。 */
     private fun appendCueShadow(cb: ColorBuilder, p: CuePlacement) {
-        val len = hypot(p.dirX, p.dirZ)
-        if (len < 1e-5f) return
-        val dx = p.dirX / len
-        val dz = p.dirZ / len
+        val dx = p.dirX
+        val dz = p.dirZ
         val rx = -dz
         val rz = dx
         val r = PoolSpec.BALL_R.toFloat()
         val offX = rx * p.side * r
         val offZ = rz * p.side * r
-        // 阴影仅来自杆身，投影在台呢上：从球杆下方到握把中段
-        val startT = 0.04f
-        val endT = 0.80f
-        var sx = p.cueX - dx * (r + p.gap) - dx * CUE_LENGTH * startT + offX
-        var sz = p.cueZ - dz * (r + p.gap) - dz * CUE_LENGTH * startT + offZ
-        val ex = p.cueX - dx * (r + p.gap) - dx * CUE_LENGTH * endT + offX - 0.020f
-        val ez = p.cueZ - dz * (r + p.gap) - dz * CUE_LENGTH * endT + offZ - 0.014f
+        val ce = cos(p.elevation)
+        // 杆尖阴影（水平投影）沿球杆反向延伸；俯仰角越大，水平投影越短
+        val tipX = p.cueX - dx * (r + p.gap) + offX
+        val tipZ = p.cueZ - dz * (r + p.gap) + offZ
+        val startT = 0.03f
+        val endT = 0.76f
+        val footLen = CUE_LENGTH * ce
+        val ax = tipX - dx * footLen * startT
+        val az = tipZ - dz * footLen * startT
+        val bx = tipX - dx * footLen * endT - 0.020f
+        val bz = tipZ - dz * footLen * endT - 0.014f
+        val maxX = PoolSpec.PLAY_L.toFloat() - r
+        val maxZ = PoolSpec.PLAY_W.toFloat() - r
+        val seg = clipSegment(ax, az, bx, bz, -maxX, maxX, -maxZ, maxZ) ?: return
         val layers = floatArrayOf(0.105f, 0.070f, 0.040f)
         val alphas = floatArrayOf(0.055f, 0.065f, 0.075f)
         for (i in layers.indices) {
-            cb.line(sx, sz, ex, ez, 0.0013f + i * 0.00002f, layers[i], floatArrayOf(0.0f, 0.01f, 0.008f, alphas[i]))
+            cb.line(seg[0], seg[1], seg[2], seg[3], 0.0013f + i * 0.00002f, layers[i], floatArrayOf(0.0f, 0.01f, 0.008f, alphas[i]))
         }
     }
 
