@@ -12,6 +12,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 import kotlin.math.atan
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -242,11 +243,15 @@ class PoolRenderer(
     private var texFelt = 0
     private var texCloth = 0
     private var texWood = 0
+    private var texWoodN = 0
     private var texFloor = 0
     private var texRug = 0
     private var texLeather = 0
     private var texMaple = 0
+    private var texMapleN = 0
     private var texEnv = 0
+    private var texFeltN = 0
+    private var texShadowTable = 0
     private var texShadowBall = 0
     private var texShadowFloor = 0
     private val ballTex = IntArray(16)
@@ -292,7 +297,9 @@ class PoolRenderer(
     private fun initGl() {
         litProg = GlProgram.compile(LIT_VERTEX, LIT_FRAGMENT, "lit", listOf(0 to "aPos", 1 to "aNormal", 2 to "aUv"))
         ballProg = GlProgram.compile(LIT_VERTEX, BALL_FRAGMENT, "ball", listOf(0 to "aPos", 1 to "aNormal", 2 to "aUv"))
-        unlitProg = GlProgram.compile(UNLIT_VERTEX, UNLIT_FRAGMENT, "unlit", listOf(0 to "aPos", 1 to "aUv"))
+        // 网格顶点布局：0=位置、1=法线、2=UV。unlit 不读法线，UV 必须绑定到 location 2，
+        // 否则会把法线 (0,1,0) 当 UV 采样到阴影贴图边角（alpha=0）导致阴影完全不显示。
+        unlitProg = GlProgram.compile(UNLIT_VERTEX, UNLIT_FRAGMENT, "unlit", listOf(0 to "aPos", 2 to "aUv"))
         colorProg = GlProgram.compile(COLOR_VERTEX, COLOR_FRAGMENT, "color", listOf(0 to "aPos", 1 to "aColor"))
         vignetteProg = GlProgram.compile(VIGNETTE_VERTEX, VIGNETTE_FRAGMENT, "vignette", emptyList())
 
@@ -329,11 +336,15 @@ class PoolRenderer(
         } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
 
         texWood = PoolTextures.upload(PoolTextures.woodBitmap(), true, true)
+        texWoodN = PoolTextures.upload(PoolTextures.woodNormalBitmap(), true, true)
         texFloor = PoolTextures.upload(PoolTextures.floorBitmap(), true, true)
         texRug = PoolTextures.upload(PoolTextures.rugBitmap(), false, false)
         texLeather = PoolTextures.upload(PoolTextures.leatherBitmap(), true, true)
         texMaple = PoolTextures.upload(PoolTextures.mapleBitmap(), true, true)
+        texMapleN = PoolTextures.upload(PoolTextures.mapleNormalBitmap(), true, true)
         texEnv = PoolTextures.upload(PoolTextures.envBitmap(), true, false)
+        texFeltN = PoolTextures.upload(PoolTextures.feltNormalBitmap(), true, true)
+        texShadowTable = PoolTextures.upload(PoolTextures.tableShadowBitmap(), false, false)
         texCloth = PoolTextures.upload(PoolTextures.clothBitmap(), true, true)
         texFelt = PoolTextures.upload(PoolTextures.feltBitmap(typeface), false, false)
         texShadowBall = PoolTextures.upload(PoolTextures.shadowBitmap(128, 0.90f, 0.75f), false, false, mipmaps = false)
@@ -414,25 +425,56 @@ class PoolRenderer(
             updateShotAnim(snap, now)
         }
 
-        // ---------------- 不透明物体 ----------------
+        // 1) 地面与地毯
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
         litProg.use()
         bindLitFrame(cam)
+        drawArenaBase(cam)
 
-        drawArena(cam, snap, now)
+        // 2) 球台投在地面/地毯上的阴影与桌腿脚垫阴影（先画，台身随后覆盖内部）
+        if (snap != null) {
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            drawGroundShadows(cam)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        }
+
+        // 3) 桌腿/裙板/台呢
+        litProg.use()
+        bindLitFrame(cam)
+        drawTableBody()
+
+        // 4) 台呢上的球影、球杆影（在球/库边/木框之前叠在台呢上，避开深度精度问题）
+        if (snap != null) {
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            drawFeltShadows(cam, snap, now)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        }
+
+        // 5) 木框顶轨/巧粉/库边/袋口/瞄点（覆盖溢出到台面边缘的阴影）
+        litProg.use()
+        bindLitFrame(cam)
+        drawTableTrim()
         drawPocketsAndSights()
+
+        // 6) 球、球杆与瞄准辅助线
         if (snap != null) {
             drawBallsOpaque(snap, now)
             // 球体使用独立着色器，画完球后切回通用 lit 程序继续画球杆
             litProg.use()
             bindLitFrame(cam)
             drawCueIfNeeded(snap, now)
-        }
-
-        // ---------------- 半透明：阴影 / 辅助线 / 自由球 ----------------
-        if (snap != null) {
             drawBlendPass(cam, snap, now)
         }
         drawVignette()
@@ -456,6 +498,7 @@ class PoolRenderer(
         litProg.setVec3("uL2", 0.74f, 1.22f, 0.12f)
         litProg.setVec3("uLightColor", 0.86f, 0.79f, 0.67f)
         litProg.setInt("uTex", 0)
+        litProg.setInt("uNormalTex", 2)
     }
 
     private fun drawMesh(
@@ -474,11 +517,31 @@ class PoolRenderer(
         metal: Float = 0f,
         coat: Float = 0f,
         fog: Float = 0f,
+        normalTex: Int = 0,
+        bump: Float = 0f,
+        nrmScaleU: Float = 1f,
+        nrmScaleV: Float = 1f,
+        sheen: Float = 0f,
+        sheenPower: Float = 3f,
+        sheenR: Float = 0f,
+        sheenG: Float = 0f,
+        sheenB: Float = 0f,
     ) {
         if (useTex && tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
         }
+        val useBump = normalTex != 0 && bump > 0.001f
+        if (useBump) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, normalTex)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        }
+        litProg.setFloat("uBump", if (useBump) bump else 0f)
+        litProg.setVec2("uNormalScale", nrmScaleU, nrmScaleV)
+        litProg.setFloat("uSheen", sheen)
+        litProg.setFloat("uSheenPower", sheenPower)
+        litProg.setVec3("uSheenColor", sheenR, sheenG, sheenB)
         litProg.setMat4("uModel", model)
         litProg.setFloat("uUseTex", if (useTex) 1f else 0f)
         litProg.setVec2("uUvScale", uvScaleU, uvScaleV)
@@ -500,8 +563,8 @@ class PoolRenderer(
 
     // ------------------------------------------------------------ 场景
 
-    private fun drawArena(cam: CameraMatrices, snap: PoolSnapshot?, now: Long) {
-        // 深色胡桃木地板（大平面），远处雾化到暗色背景
+    /** 地面与地毯（最先绘制，作为所有地面阴影的底层）。 */
+    private fun drawArenaBase(cam: CameraMatrices) {
         val floorModel = mul(t(0f, PoolSpec.FLOOR_Y.toFloat(), 0f), s(7f, 1f, 7f))
         drawMesh(
             plane, floorModel, tex = texFloor, useTex = true,
@@ -509,16 +572,16 @@ class PoolRenderer(
             spec = 0.34f, shininess = 30f, uvScaleU = 9f, uvScaleV = 9f,
             env = 0.52f, coat = 0.28f, fog = 1f,
         )
-
-        // 球台下的复古东方地毯（深酒红 + 藏青/暗金边框与中央团花），填满台外环境
         val rugModel = mul(t(0f, PoolSpec.FLOOR_Y.toFloat() + 0.004f, 0f), s(2.55f, 1f, 1.75f))
         drawMesh(
             plane, rugModel, tex = texRug, useTex = true,
             tintR = 2.85f, tintG = 2.65f, tintB = 2.5f,
             spec = 0.06f, shininess = 10f, env = 0.02f,
         )
+    }
 
-        // 桌腿：柱身 + 柱头 + 柱脚
+    /** 桌腿、底板、裙板与台呢（画在地面阴影之上）。 */
+    private fun drawTableBody() {
         val legX = 1.32f
         val legZ = 0.685f
         val legY = -0.485f
@@ -529,33 +592,42 @@ class PoolRenderer(
                 val lx = legX * sx
                 val lz = legZ * sz
                 drawMesh(cubeLeg, t(lx, legY, lz), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.78f, tintB = 0.73f,
-                    spec = 0.58f, shininess = 30f, env = 0.56f, coat = 0.42f)
+                    spec = 0.62f, shininess = 30f, env = 0.58f, coat = 0.44f,
+                    normalTex = texWoodN, bump = 0.70f)
                 drawMesh(cubeLegCap, t(lx, capY, lz), tex = texWood, useTex = true, tintR = 0.90f, tintG = 0.83f, tintB = 0.77f,
-                    spec = 0.64f, shininess = 34f, env = 0.62f, coat = 0.50f)
+                    spec = 0.68f, shininess = 34f, env = 0.64f, coat = 0.52f,
+                    normalTex = texWoodN, bump = 0.76f)
                 drawMesh(cubeLegFoot, t(lx, footY, lz), tex = texWood, useTex = true, tintR = 0.78f, tintG = 0.72f, tintB = 0.67f,
-                    spec = 0.54f, shininess = 28f, env = 0.48f, coat = 0.34f)
+                    spec = 0.58f, shininess = 28f, env = 0.50f, coat = 0.36f,
+                    normalTex = texWoodN, bump = 0.74f)
             }
         }
-
-        // 桌面底板（slate bed 外壳）
         drawMesh(cubeDeck, t(0f, -0.032f, 0f), tex = texWood, useTex = true, tintR = 0.62f, tintG = 0.55f, tintB = 0.50f,
-            spec = 0.30f, shininess = 20f, env = 0.28f, coat = 0.18f)
-
-        // 裙板
+            spec = 0.32f, shininess = 20f, env = 0.30f, coat = 0.20f,
+            normalTex = texWoodN, bump = 0.45f)
         for (sz in intArrayOf(-1, 1)) {
-            drawMesh(cubeApronLong, t(0f, -0.095f, 0.76f * sz), tex = texWood, useTex = true, tintR = 0.82f, tintG = 0.74f, tintB = 0.68f,
-                spec = 0.58f, shininess = 30f, env = 0.56f, coat = 0.42f)
+            drawMesh(cubeApronLong, t(0f, -0.095f, 0.76f * sz), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.76f, tintB = 0.70f,
+                spec = 0.64f, shininess = 30f, env = 0.60f, coat = 0.48f,
+                normalTex = texWoodN, bump = 0.76f)
         }
         for (sx in intArrayOf(-1, 1)) {
-            drawMesh(cubeApronEnd, t(1.395f * sx, -0.095f, 0f), tex = texWood, useTex = true, tintR = 0.82f, tintG = 0.74f, tintB = 0.68f,
-                spec = 0.58f, shininess = 30f, env = 0.56f, coat = 0.42f)
+            drawMesh(cubeApronEnd, t(1.395f * sx, -0.095f, 0f), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.76f, tintB = 0.70f,
+                spec = 0.64f, shininess = 30f, env = 0.60f, coat = 0.48f,
+                normalTex = texWoodN, bump = 0.76f)
         }
+        // 台呢：绒布微织纹法线 + 掠射绒光（velvet sheen）+ 细纤维贴图
+        val feltModel = s(PoolSpec.VIS_L.toFloat(), 1f, PoolSpec.VIS_W.toFloat())
+        drawMesh(plane, feltModel, tex = texFelt, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
+            spec = 0.032f, shininess = 10f, env = 0.025f,
+            normalTex = texFeltN, bump = 0.42f, nrmScaleU = 16f, nrmScaleV = 8f,
+            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)
+    }
 
-        // 木框顶轨（圆角牛鼻线脚 + 清漆高光）
+    /** 木框顶轨、巧粉、库边（画在台呢阴影之后，覆盖边缘阴影）。 */
+    private fun drawTableTrim() {
         drawMesh(railsMesh, GlMath.identity(), tex = texWood, useTex = true, tintR = 0.97f, tintG = 0.88f, tintB = 0.81f,
-            spec = 0.86f, shininess = 34f, env = 0.72f, coat = 0.62f)
-
-        // 右侧木框上随意放着一块蓝色巧粉，增加真实使用感与尺度参照
+            spec = 0.92f, shininess = 34f, env = 0.78f, coat = 0.70f,
+            normalTex = texWoodN, bump = 0.84f)
         val chalkZ = PoolSpec.VIS_W.toFloat() + PoolSpec.RAIL_W.toFloat() * 0.56f
         val chalkModel = mul(
             mul(t(-0.22f, PoolSpec.RAIL_TOP.toFloat() + 0.0105f, chalkZ), GlMath.rotationY(0.52f)),
@@ -563,15 +635,93 @@ class PoolRenderer(
         )
         drawMesh(cubeChalk, chalkModel, tintR = 0.10f, tintG = 0.33f, tintB = 0.76f,
             spec = 0.16f, shininess = 12f, env = 0.10f, coat = 0.05f)
-
-        // 台呢
-        val feltModel = s(PoolSpec.VIS_L.toFloat(), 1f, PoolSpec.VIS_W.toFloat())
-        drawMesh(plane, feltModel, tex = texFelt, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
-            spec = 0.025f, shininess = 10f, env = 0.025f)
-
-        // 库边
         drawMesh(cushions, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.84f, tintG = 0.94f, tintB = 0.87f,
-            spec = 0.055f, shininess = 12f, env = 0.035f)
+            spec = 0.06f, shininess = 12f, env = 0.035f,
+            normalTex = texFeltN, bump = 0.28f, nrmScaleU = 4f, nrmScaleV = 4f,
+            sheen = 0.24f, sheenPower = 3.0f, sheenR = 0.14f, sheenG = 0.29f, sheenB = 0.21f)
+    }
+
+    /**
+     * 地面/地毯上的投影（调用时深度测试关闭、混合开启、深度写入关闭）：
+     * 1) 极宽柔和环境遮蔽；2) 球台轮廓 SDF 半影大阴影；3) 四条桌腿脚垫的接触阴影。
+     * 台身随后绘制会自然覆盖阴影内部，只留下台外的一圈真实投影。
+     */
+    private fun drawGroundShadows(cam: CameraMatrices) {
+        unlitProg.use()
+        unlitProg.setMat4("uViewProj", cam.viewProj)
+        unlitProg.setInt("uTex", 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        val floorY = PoolSpec.FLOOR_Y.toFloat()
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowFloor)
+        unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.24f)
+        drawUnlit(plane, mul(t(0f, floorY + 0.0081f, 0f), s(3.42f, 1f, 2.34f)))
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowTable)
+        unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.64f)
+        drawUnlit(plane, mul(t(0f, floorY + 0.0084f, 0f), s(1.95f, 1f, 1.30f)))
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowFloor)
+        unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.40f)
+        for (sx in intArrayOf(-1, 1)) {
+            for (sz in intArrayOf(-1, 1)) {
+                drawUnlit(plane, mul(t(1.32f * sx, floorY + 0.0088f, 0.685f * sz), s(0.25f, 1f, 0.22f)))
+            }
+        }
+    }
+
+    /**
+     * 台呢上的阴影（调用时深度测试关闭、混合开启、深度写入关闭）：球体与球杆的投影。
+     * 每颗球由三层构成：紧实接触核心、柔和环境晕、背离顶灯方向拉长的投影；
+     * 球杆按高度与灯光位置投射向远离灯的方向，杆尾更远更虚。
+     */
+    private fun drawFeltShadows(cam: CameraMatrices, snap: PoolSnapshot, now: Long) {
+        val r = PoolSpec.BALL_R.toFloat()
+        unlitProg.use()
+        unlitProg.setMat4("uViewProj", cam.viewProj)
+        unlitProg.setInt("uTex", 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowBall)
+        val lampX = floatArrayOf(-0.74f, 0.02f, 0.74f)
+        val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
+        for (b in snap.balls) {
+            if (b.pocketed) continue
+            // 1) 宽而柔的环境遮蔽晕
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.30f)
+            val halo = 2.28f * r
+            drawUnlit(plane, mul(t(b.x, 0.0015f, b.z), s(halo, 1f, halo)))
+            // 2) 紧贴球底的接触核心
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.86f)
+            val core = 1.56f * r
+            drawUnlit(plane, mul(t(b.x, 0.0018f, b.z), s(core, 1f, core)))
+            // 3) 三盏顶灯合成投影方向：拉长的椭圆柔影
+            var ox = 0f
+            var oz = 0f
+            var wsum = 0f
+            for (i in 0..2) {
+                val lx = b.x - lampX[i]
+                val lz = b.z - lampZ[i]
+                val w = 1f / (lx * lx + lz * lz + 0.22f)
+                ox += lx * w
+                oz += lz * w
+                wsum += w
+            }
+            ox = ox / wsum * 0.085f
+            oz = oz / wsum * 0.085f
+            val offLen = hypot(ox, oz)
+            if (offLen > 0.0025f) {
+                val ang = atan2(oz, ox)
+                val cx = b.x + ox * 0.55f
+                val cz = b.z + oz * 0.55f
+                val longHalf = 1.36f * r + offLen * 0.90f
+                val shortHalf = 1.22f * r
+                val sm = mul(mul(t(cx, 0.0014f, cz), GlMath.rotationY(-ang)), s(longHalf, 1f, shortHalf))
+                unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.36f)
+                drawUnlit(plane, sm)
+            }
+        }
+        // 球杆投影
+        colorBuilder.clear()
+        val cuePlacement = if (snap.aiming || cueAnim != null) currentCuePlacement(snap, now) else null
+        if (cuePlacement != null) appendCueShadow(colorBuilder, cuePlacement)
+        if (colorBuilder.count > 0) drawColorMesh(cam, colorBuilder)
     }
 
     private fun drawPocketsAndSights() {
@@ -945,7 +1095,8 @@ class PoolRenderer(
             spec = 0.95f, shininess = 44f, env = 1.0f, metal = 0.88f, coat = 0.5f)
         // 枫木前肢（清漆抛光 + 顺纹木纹）
         drawMesh(cueShaft, section(0.34f), tex = texMaple, useTex = true, tintR = 1.02f, tintG = 0.98f, tintB = 0.90f,
-            spec = 0.74f, shininess = 28f, env = 0.64f, coat = 0.74f)
+            spec = 0.78f, shininess = 28f, env = 0.66f, coat = 0.78f,
+            normalTex = texMapleN, bump = 0.65f)
         // 象牙白先角
         drawMesh(cueFerrule, section(1.31f), tintR = 0.96f, tintG = 0.93f, tintB = 0.86f,
             spec = 0.72f, shininess = 32f, env = 0.66f, coat = 0.70f)
@@ -958,48 +1109,21 @@ class PoolRenderer(
 
     // ------------------------------------------------------------ 半透明层
 
+    /** 球与球杆之上的半透明层：瞄准辅助线（被球/库边遮挡）与自由球全息预览。 */
     private fun drawBlendPass(cam: CameraMatrices, snap: PoolSnapshot, now: Long) {
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
 
-        // 阴影
-        unlitProg.use()
-        unlitProg.setMat4("uViewProj", cam.viewProj)
-        unlitProg.setInt("uTex", 0)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-
-        // 球台在地板上的大投影（宽柔 + 紧实两层）
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowFloor)
-        unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.82f)
-        drawUnlit(plane, mul(t(0f, PoolSpec.FLOOR_Y.toFloat() + 0.0080f, 0f), s(3.25f, 1f, 2.22f)))
-        unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.76f)
-        drawUnlit(plane, mul(t(0f, PoolSpec.FLOOR_Y.toFloat() + 0.0084f, 0f), s(2.52f, 1f, 1.68f)))
-
-        // 每颗球在台呢上的接触阴影（外圈柔影 + 内圈核心）
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowBall)
-        val r = PoolSpec.BALL_R.toFloat()
-        for (b in snap.balls) {
-            if (b.pocketed) continue
-            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.74f)
-            val wide = 2.88f * r
-            drawUnlit(plane, mul(t(b.x - 0.006f, 0.0015f, b.z - 0.005f), s(wide, 1f, wide)))
-            unlitProg.setVec4("uColor", 1f, 1f, 1f, 1.0f)
-            val core = 1.92f * r
-            drawUnlit(plane, mul(t(b.x, 0.0018f, b.z), s(core, 1f, core)))
-        }
-
-        // 球杆在台呢上的柔和投影 + 瞄准辅助线 + 自由球光环（顶点色层）
         colorBuilder.clear()
-        val cuePlacement = if (snap.aiming || cueAnim != null) currentCuePlacement(snap, now) else null
-        if (cuePlacement != null) appendCueShadow(colorBuilder, cuePlacement)
         if (snap.aiming && snap.guide != null) appendGuide(colorBuilder, snap.guide)
         snap.ghostCue?.let { appendPlacementRing(colorBuilder, it) }
         if (colorBuilder.count > 0) drawColorMesh(cam, colorBuilder)
 
-        // 自由球半透明全息预览球
         val ghost = snap.ghostCue
         if (ghost != null) {
+            val r = PoolSpec.BALL_R.toFloat()
             val model = mul(t(ghost.x, r, ghost.z), s(r, r, r))
             drawBallMesh(model, ballTex[0], 0.72f, 0.76f, 0.92f, alpha = 0.50f)
         }
@@ -1073,7 +1197,10 @@ class PoolRenderer(
         return floatArrayOf(x0 + dx * t0, z0 + dz * t0, x0 + dx * t1, z0 + dz * t1)
     }
 
-    /** 用多层半透明黑线模拟球杆在台呢上的柔和阴影（只落在台面内，不飘到台外）。 */
+    /**
+     * 球杆在台呢上的投影：球杆尾端抬高后，离顶灯越远的部分投影越向远离灯的方向偏移拉长；
+     * 多层由宽到窄的柔边黑线叠出半影，Liang–Barsky 裁剪到台面内，不飘到台外。
+     */
     private fun appendCueShadow(cb: ColorBuilder, p: CuePlacement) {
         val dx = p.dirX
         val dz = p.dirZ
@@ -1083,23 +1210,55 @@ class PoolRenderer(
         val offX = rx * p.side * r
         val offZ = rz * p.side * r
         val ce = cos(p.elevation)
-        // 杆尖阴影（水平投影）沿球杆反向延伸；俯仰角越大，水平投影越短
+        val se = sin(p.elevation)
         val tipX = p.cueX - dx * (r + p.gap) + offX
         val tipZ = p.cueZ - dz * (r + p.gap) + offZ
-        val startT = 0.03f
-        val endT = 0.76f
+
+        // 合成顶灯位置（按距离加权），杆影向远离灯的一侧偏移
+        val lampX = floatArrayOf(-0.74f, 0.02f, 0.74f)
+        val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
+        var awx = 0f
+        var awz = 0f
+        var wsum = 0f
+        for (i in 0..2) {
+            val ddx = p.cueX - lampX[i]
+            val ddz = p.cueZ - lampZ[i]
+            val w = 1f / (ddx * ddx + ddz * ddz + 0.22f)
+            awx += lampX[i] * w
+            awz += lampZ[i] * w
+            wsum += w
+        }
+        val lx = awx / wsum
+        val lz = awz / wsum
+        val ldx = p.cueX - lx
+        val ldz = p.cueZ - lz
+        val ldist = hypot(ldx, ldz).coerceAtLeast(1e-4f)
+        val dlx = ldx / ldist
+        val dlz = ldz / ldist
+        val lampDist = ldist.coerceIn(0.18f, 1.65f)
+
+        // 杆尖附近与杆尾附近的杆身高度（离桌面的距离）
+        val tStart = 0.035f
+        val tEnd = 0.78f
         val footLen = CUE_LENGTH * ce
-        val ax = tipX - dx * footLen * startT
-        val az = tipZ - dz * footLen * startT
-        val bx = tipX - dx * footLen * endT - 0.020f
-        val bz = tipZ - dz * footLen * endT - 0.014f
+        val hStart = r + se * CUE_LENGTH * tStart
+        val hEnd = r + se * CUE_LENGTH * tEnd
+        val lightH = 1.24f
+        val pushStart = (lampDist * hStart / (lightH - hStart)).coerceIn(0f, 0.13f)
+        val pushEnd = (lampDist * hEnd / (lightH - hEnd)).coerceIn(0f, 0.26f)
+        val ax = tipX - dx * footLen * tStart + dlx * pushStart
+        val az = tipZ - dz * footLen * tStart + dlz * pushStart
+        val bx = tipX - dx * footLen * tEnd + dlx * pushEnd
+        val bz = tipZ - dz * footLen * tEnd + dlz * pushEnd
         val maxX = PoolSpec.PLAY_L.toFloat() - r
         val maxZ = PoolSpec.PLAY_W.toFloat() - r
         val seg = clipSegment(ax, az, bx, bz, -maxX, maxX, -maxZ, maxZ) ?: return
-        val layers = floatArrayOf(0.105f, 0.070f, 0.040f)
-        val alphas = floatArrayOf(0.055f, 0.065f, 0.075f)
-        for (i in layers.indices) {
-            cb.line(seg[0], seg[1], seg[2], seg[3], 0.0013f + i * 0.00002f, layers[i], floatArrayOf(0.0f, 0.01f, 0.008f, alphas[i]))
+        // 5 层叠加：外层淡而宽（半影），内层窄而深（本影）
+        val widths = floatArrayOf(0.100f, 0.078f, 0.058f, 0.042f, 0.028f)
+        val alphas = floatArrayOf(0.028f, 0.038f, 0.048f, 0.055f, 0.050f)
+        for (i in widths.indices) {
+            cb.line(seg[0], seg[1], seg[2], seg[3], 0.0013f + i * 0.000012f, widths[i],
+                floatArrayOf(0.0f, 0.012f, 0.008f, alphas[i]))
         }
     }
 
@@ -1359,6 +1518,12 @@ class PoolRenderer(
             uniform vec3 uEmissive;
             uniform vec3 uRimColor;
             uniform float uRim;
+            uniform sampler2D uNormalTex;
+            uniform float uBump;
+            uniform vec2 uNormalScale;
+            uniform float uSheen;
+            uniform float uSheenPower;
+            uniform vec3 uSheenColor;
             out vec4 outColor;
 
             float specAt(vec3 N, vec3 L, vec3 V, float shin) {
@@ -1391,7 +1556,29 @@ class PoolRenderer(
                     base.rgb *= tex.rgb;
                     base.a *= tex.a;
                 }
-                vec3 N = normalize(vNormal);
+                vec3 Ngeom = normalize(vNormal);
+                vec3 N = Ngeom;
+                float glossMul = 1.0;
+                if (uBump > 0.001) {
+                    // dFdx/dFdy 构造切线空间：法线贴图的 RGB 为切线空间法线，A 为光泽变化
+                    vec2 nUv = vUv * uNormalScale;
+                    vec3 dp1 = dFdx(vWorldPos);
+                    vec3 dp2 = dFdy(vWorldPos);
+                    vec2 duv1 = dFdx(nUv);
+                    vec2 duv2 = dFdy(nUv);
+                    vec3 dp2perp = cross(dp2, Ngeom);
+                    vec3 dp1perp = cross(Ngeom, dp1);
+                    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+                    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+                    float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
+                    T *= invmax;
+                    B *= invmax;
+                    vec4 nTex = texture(uNormalTex, nUv);
+                    vec3 mapN = nTex.xyz * 2.0 - 1.0;
+                    mapN.xy *= uBump;
+                    N = normalize(T * mapN.x + B * mapN.y + Ngeom * mapN.z);
+                    glossMul = 1.0;
+                }
                 vec3 V = normalize(uCamPos - vWorldPos);
                 float ndv = max(dot(N, V), 0.0);
 
@@ -1420,15 +1607,15 @@ class PoolRenderer(
                 float diff = ndl0 * att0 + ndl1 * att1 + ndl2 * att2;
                 float sp = (specAt(N, L0, V, uShininess) * att0
                           + specAt(N, L1, V, uShininess) * att1
-                          + specAt(N, L2, V, uShininess) * att2) * uSpec;
+                          + specAt(N, L2, V, uShininess) * att2) * uSpec * glossMul;
                 float spCoat = (specAt(N, L0, V, uShininess * 4.5) * att0
                               + specAt(N, L1, V, uShininess * 4.5) * att1
-                              + specAt(N, L2, V, uShininess * 4.5) * att2) * uCoat;
+                              + specAt(N, L2, V, uShininess * 4.5) * att2) * uCoat * glossMul;
                 // 宽而柔的次级高光晕，模拟镜头辉光/清漆漫反射，让高光更有“照片感”
                 float softShin = max(uShininess * 0.24, 2.0);
                 float spSoft = (specAt(N, L0, V, softShin) * att0
                               + specAt(N, L1, V, softShin) * att1
-                              + specAt(N, L2, V, softShin) * att2) * uCoat * 0.16;
+                              + specAt(N, L2, V, softShin) * att2) * uCoat * glossMul * 0.16;
 
                 // 半球环境光：顶部偏暖、底部偏冷暗
                 vec3 hemi = mix(vec3(0.045, 0.055, 0.072), vec3(0.175, 0.160, 0.135), N.y * 0.5 + 0.5);
@@ -1446,7 +1633,13 @@ class PoolRenderer(
                 float f0 = mix(0.10, 0.88, uMetal);
                 float envWeight = (f0 + (1.0 - f0) * fres) * uEnv;
                 vec3 envCol = env * mix(vec3(1.0), base.rgb * 1.8 + 0.15, uMetal);
-                col += envCol * envWeight;
+                col += envCol * envWeight * mix(1.0, glossMul, 0.55);
+
+                // 绒布/台呢掠射绒光（velvet sheen）：掠射角越大、受光越强越明显
+                if (uSheen > 0.001) {
+                    float grazing = pow(1.0 - ndv, uSheenPower);
+                    col += uSheenColor * grazing * uSheen * (0.55 + 0.45 * min(diff, 1.6));
+                }
 
                 // 细微轮廓光
                 col += uRimColor * pow(1.0 - ndv, 3.0) * uRim;

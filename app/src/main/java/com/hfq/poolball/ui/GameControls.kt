@@ -366,8 +366,9 @@ fun ControlPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(Brush.verticalGradient(listOf(Color(0xE60D241B), Color(0xD9081912))))
-                .border(1.dp, Color.White.copy(alpha = 0.11f), shape)
+                // 操作面板半透明玻璃底：更透一些，让台呢/球台/地毯隐约透出（约 75% → 65%）
+                .background(Brush.verticalGradient(listOf(Color(0xC00D241B), Color(0xA6081912))))
+                .border(1.dp, Color.White.copy(alpha = 0.13f), shape)
                 .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
             when {

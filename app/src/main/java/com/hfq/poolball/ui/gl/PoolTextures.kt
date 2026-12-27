@@ -175,6 +175,26 @@ object PoolTextures {
             c.drawCircle(su * w, sv * h, rPx, smudge)
         }
 
+        // 细短绒毛纤维：随机方向短绒线，让台呢近看有布面纤维与方向感
+        val fiberRnd = java.util.Random(9917L)
+        val fiberLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.15f * S; strokeCap = Paint.Cap.ROUND }
+        val fiberDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.0f * S; strokeCap = Paint.Cap.ROUND }
+        fiberLight.strokeWidth = 0.9f * S
+        fiberDark.strokeWidth = 0.9f * S
+        for (i in 0 until 3200) {
+            val fx = fiberRnd.nextFloat() * w
+            val fy = fiberRnd.nextFloat() * h
+            val ang = fiberRnd.nextFloat() * 6.2831855f
+            val len = (2.5f + fiberRnd.nextFloat() * 5.0f) * S
+            val dx = kotlin.math.cos(ang) * len
+            val dy = kotlin.math.sin(ang) * len
+            val light = fiberRnd.nextBoolean()
+            val paint = if (light) fiberLight else fiberDark
+            paint.color = if (light) argb(4 + fiberRnd.nextInt(8), 185, 232, 208)
+            else argb(4 + fiberRnd.nextInt(8), 3, 28, 18)
+            c.drawLine(fx, fy, fx + dx, fy + dy, paint)
+        }
+
         // 开球线
         val headU = ((com.hfq.poolball.physics.PoolSpec.HEAD_X + halfL) / (2.0 * halfL)).toFloat()
         val headX = headU * w
@@ -826,6 +846,202 @@ object PoolTextures {
                 sx += 16f
             }
         }
+        return bmp
+    }
+
+    /**
+     * 胡桃木法线/光泽贴图（512×512，可平铺，与 [woodBitmap] 共用同一木纹场）：
+     * RGB 为切线空间法线，A 通道为清漆光泽度（棕眼/凹槽处更粗糙）。
+     * 用高度场差分生成，供 shader 以 TBN + dFdx/dFdy 做真实凹凸高光。
+     */
+    fun woodNormalBitmap(): Bitmap {
+        val n = 512
+        val twoPi = 2.0 * PI
+        val profile = grainProfile(n, 9001L)
+        val fineProfile = grainProfile(n, 9002L)
+        val warpCols = FloatArray(n) { x ->
+            val u = x.toDouble() / n
+            (26.0 * sin(twoPi * (u + 0.18 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
+                11.0 * sin(twoPi * (2.0 * u) + 1.1) +
+                5.0 * sin(twoPi * (3.0 * u) + 0.3) +
+                3.0 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
+        }
+        val height = FloatArray(n * n)
+        val gloss = FloatArray(n * n)
+        for (y in 0 until n) {
+            val yf = y.toFloat()
+            for (x in 0 until n) {
+                val warp = warpCols[x]
+                val g = sampleWrappedWarp(profile, yf, warp)
+                val fine = sampleWrappedWarp(fineProfile, yf * 2f + 17f, warp * 1.3f + 5f)
+                val line = sampleWrappedWarp(profile, yf, warp * 1.5f + 7f)
+                // 连续浅槽代替硬阈值：避免高度场出现 1px 断崖导致法线贴图出现斑马纹
+                val pore = maxOf(0f, -(line + 0.45f)) * 0.30f
+                // 低调的微浮雕：大色带只负责颜色，高度主要由细丝理与导管浅槽贡献
+                val h = 0.16f * g + 0.46f * fine - pore
+                height[y * n + x] = h
+                val gl = 0.74f + 0.22f * ((g + 1f) * 0.5f) + 0.10f * ((fine + 1f) * 0.5f)
+                gloss[y * n + x] = gl.coerceIn(0.60f, 1.0f)
+            }
+        }
+        val pixels = IntArray(n * n)
+        val k = 1.35f
+        for (y in 0 until n) {
+            val up = ((y - 1 + n) % n) * n
+            val dn = ((y + 1) % n) * n
+            val row = y * n
+            for (x in 0 until n) {
+                val lf = (x - 1 + n) % n
+                val rt = (x + 1) % n
+                val dhx = height[row + rt] - height[row + lf]
+                val dhy = height[dn + x] - height[up + x]
+                // 细棕眼高频颗粒
+                val grain = ((x * 73856093) xor (y * 19349663)).let { v ->
+                    val hsh = ((v ushr 8) and 0xFF) / 255f
+                    (hsh - 0.5f) * 0.03f
+                }
+                var nx = -dhx * k + grain
+                var ny = -dhy * k + grain * 0.5f
+                val inv = 1f / kotlin.math.sqrt(nx * nx + ny * ny + 1f)
+                nx *= inv; ny *= inv
+                val nz = inv
+                val r = ((nx * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                val gg = ((ny * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                val b = ((nz * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                // 法线贴图必须保持不透明（Android Bitmap 默认预乘 alpha，若 A<255 会污染 RGB 法线）
+                pixels[row + x] = argb(255, r, gg, b)
+            }
+        }
+        val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, n, 0, 0, n, n)
+        return bmp
+    }
+
+    /** 枫木球杆前肢法线/光泽贴图（128×256，沿 V 顺纹，与 [mapleBitmap] 同一木纹函数）。 */
+    fun mapleNormalBitmap(): Bitmap {
+        val w = 128
+        val h = 256
+        val twoPi = 2.0 * PI
+        val height = FloatArray(w * h)
+        val gloss = FloatArray(w * h)
+        for (y in 0 until h) {
+            val v = y.toDouble() / h
+            for (x in 0 until w) {
+                val u = x.toDouble() / w
+                val warp = 0.06 * sin(twoPi * v * 2.0 + 0.4) + 0.025 * sin(twoPi * v * 5.0 + 1.3)
+                val g = (0.30 * sin(twoPi * ((u + warp) * 5.0)) +
+                    0.17 * sin(twoPi * ((u + warp * 1.4) * 11.0) + 0.8) +
+                    0.08 * sin(twoPi * ((u + warp * 2.0) * 23.0) + 2.1)).toFloat()
+                height[y * w + x] = g * 0.55f
+                val t = (0.5f + g).coerceIn(0f, 1f)
+                gloss[y * w + x] = (0.78f + 0.20f * t).coerceIn(0.6f, 1f)
+            }
+        }
+        val pixels = IntArray(w * h)
+        val k = 1.15f
+        for (y in 0 until h) {
+            val up = ((y - 1 + h) % h) * w
+            val dn = ((y + 1) % h) * w
+            val row = y * w
+            for (x in 0 until w) {
+                val lf = (x - 1 + w) % w
+                val rt = (x + 1) % w
+                val dhx = (height[row + rt] - height[row + lf]) * k
+                val dhy = (height[dn + x] - height[up + x]) * k
+                var nx = -dhx
+                var ny = -dhy
+                val inv = 1f / kotlin.math.sqrt(nx * nx + ny * ny + 1f)
+                nx *= inv; ny *= inv
+                val r = ((nx * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                val gg = ((ny * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                val b = ((inv * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                // 法线贴图必须保持不透明（Android Bitmap 默认预乘 alpha，若 A<255 会污染 RGB 法线）
+                pixels[row + x] = argb(255, r, gg, b)
+            }
+        }
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
+        return bmp
+    }
+
+    /**
+     * 台呢/绒布微织纹法线贴图（256×256，可平铺）：
+     * 经纬交叉起伏 + 斜向绒毛 + 低频绒面起伏 + 细纤维噪声。A 通道为微光泽系数。
+     */
+    fun feltNormalBitmap(): Bitmap {
+        val n = 256
+        val rnd = java.util.Random(4242L)
+        val height = FloatArray(n * n)
+        val twoPi = 2.0 * PI
+        for (y in 0 until n) {
+            val yf = y.toDouble() / n
+            for (x in 0 until n) {
+                val xf = x.toDouble() / n
+                // 64 周期经纬交织（每周期 4px），32 周期斜向绒线，5/4 周期低频绒面起伏
+                val warp = sin(twoPi * 64.0 * xf) * sin(twoPi * 64.0 * yf)
+                val weave = sin(twoPi * 32.0 * (xf + yf)) * sin(twoPi * 32.0 * (xf - yf))
+                val nap = sin(twoPi * 5.0 * xf + 0.7) * sin(twoPi * 4.0 * yf + 1.3) +
+                    sin(twoPi * 9.0 * xf - 3.0 * yf + 0.4) * 0.5
+                val fiber = (rnd.nextFloat() - 0.5f) * 0.18f
+                height[y * n + x] = (0.55 * warp + 0.30 * weave + 0.08 * nap + 0.14 * fiber).toFloat()
+            }
+        }
+        val pixels = IntArray(n * n)
+        val k = 0.85f
+        for (y in 0 until n) {
+            val up = ((y - 1 + n) % n) * n
+            val dn = ((y + 1) % n) * n
+            val row = y * n
+            for (x in 0 until n) {
+                val lf = (x - 1 + n) % n
+                val rt = (x + 1) % n
+                val dhx = (height[row + rt] - height[row + lf]) * k
+                val dhy = (height[dn + x] - height[up + x]) * k
+                var nx = -dhx
+                var ny = -dhy
+                val inv = 1f / kotlin.math.sqrt(nx * nx + ny * ny + 1f)
+                nx *= inv; ny *= inv
+                val r = ((nx * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                val gg = ((ny * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                val b = ((inv * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                pixels[row + x] = argb(255, r, gg, b)
+            }
+        }
+        val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, n, 0, 0, n, n)
+        return bmp
+    }
+
+    /**
+     * 整张球台投在地面/地毯上的大阴影（512×384）：
+     * 按圆角矩形有符号距离场生成——台身轮廓内深、向外经柔和半影渐隐，
+     * 映射到世界 3.90m × 2.60m 的平面，配合极淡的径向环境遮蔽层使用。
+     */
+    fun tableShadowBitmap(): Bitmap {
+        val w = 512
+        val h = 384
+        val halfW = 0.733f
+        val halfH = 0.612f
+        val corner = 0.030f
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+            val ny = ((y + 0.5f) / h) * 2f - 1f
+            for (x in 0 until w) {
+                val nx = ((x + 0.5f) / w) * 2f - 1f
+                val qx = kotlin.math.abs(nx) - halfW + corner
+                val qy = kotlin.math.abs(ny) - halfH + corner
+                val ax = maxOf(qx, 0f)
+                val ay = maxOf(qy, 0f)
+                val d = kotlin.math.sqrt(ax * ax + ay * ay) + minOf(maxOf(qx, qy), 0f) - corner
+                // 从台身外沿开始的柔和半影；内部为深阴影
+                val penumbra = 1f - smoothstep(-0.035f, 0.175f, d)
+                val coreBoost = 0.86f + 0.14f * (1f - smoothstep(-0.75f, -0.10f, d))
+                val a = (penumbra * coreBoost * 0.94f * 255f).toInt().coerceIn(0, 255)
+                pixels[y * w + x] = argb(a, 0, 0, 0)
+            }
+        }
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
         return bmp
     }
 
