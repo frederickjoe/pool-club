@@ -213,6 +213,7 @@ class PoolRenderer(
     private var viewH = 1
 
     private lateinit var litProg: GlProgram
+    private lateinit var ballProg: GlProgram
     private lateinit var unlitProg: GlProgram
     private lateinit var colorProg: GlProgram
     private lateinit var vignetteProg: GlProgram
@@ -245,6 +246,7 @@ class PoolRenderer(
     private var texRug = 0
     private var texLeather = 0
     private var texMaple = 0
+    private var texEnv = 0
     private var texShadowBall = 0
     private var texShadowFloor = 0
     private val ballTex = IntArray(16)
@@ -289,11 +291,12 @@ class PoolRenderer(
 
     private fun initGl() {
         litProg = GlProgram.compile(LIT_VERTEX, LIT_FRAGMENT, "lit", listOf(0 to "aPos", 1 to "aNormal", 2 to "aUv"))
+        ballProg = GlProgram.compile(LIT_VERTEX, BALL_FRAGMENT, "ball", listOf(0 to "aPos", 1 to "aNormal", 2 to "aUv"))
         unlitProg = GlProgram.compile(UNLIT_VERTEX, UNLIT_FRAGMENT, "unlit", listOf(0 to "aPos", 1 to "aUv"))
         colorProg = GlProgram.compile(COLOR_VERTEX, COLOR_FRAGMENT, "color", listOf(0 to "aPos", 1 to "aColor"))
         vignetteProg = GlProgram.compile(VIGNETTE_VERTEX, VIGNETTE_FRAGMENT, "vignette", emptyList())
 
-        sphere = uploadMesh(PoolMeshes.sphere(48, 32))
+        sphere = uploadMesh(PoolMeshes.sphere(64, 44))
         torus = uploadMesh(PoolMeshes.torus(POOL_TORUS_MAJOR, POOL_TORUS_TUBE, 44, 14))
         torusBrass = uploadMesh(PoolMeshes.torus(POOL_BRASS_MAJOR, POOL_BRASS_TUBE, 44, 10))
         plane = uploadMesh(PoolMeshes.plane(1f, 1f))
@@ -330,6 +333,7 @@ class PoolRenderer(
         texRug = PoolTextures.upload(PoolTextures.rugBitmap(), false, false)
         texLeather = PoolTextures.upload(PoolTextures.leatherBitmap(), true, true)
         texMaple = PoolTextures.upload(PoolTextures.mapleBitmap(), true, true)
+        texEnv = PoolTextures.upload(PoolTextures.envBitmap(), true, false)
         texCloth = PoolTextures.upload(PoolTextures.clothBitmap(), true, true)
         texFelt = PoolTextures.upload(PoolTextures.feltBitmap(typeface), false, false)
         texShadowBall = PoolTextures.upload(PoolTextures.shadowBitmap(128, 0.90f, 0.75f), false, false, mipmaps = false)
@@ -403,6 +407,8 @@ class PoolRenderer(
         val pose = camera.renderPose
         val aspect = viewW.toFloat() / viewH.coerceAtLeast(1).toFloat()
         val cam = PoolCamera.build(pose, aspect)
+        frameViewProj = cam.viewProj
+        frameCamPos = cam.eye
         if (snap != null) {
             updatePocketTransitions(snap, now)
             updateShotAnim(snap, now)
@@ -419,6 +425,9 @@ class PoolRenderer(
         drawPocketsAndSights()
         if (snap != null) {
             drawBallsOpaque(snap, now)
+            // 球体使用独立着色器，画完球后切回通用 lit 程序继续画球杆
+            litProg.use()
+            bindLitFrame(cam)
             drawCueIfNeeded(snap, now)
         }
 
@@ -612,26 +621,98 @@ class PoolRenderer(
 
     // ------------------------------------------------------------ 球与球杆
 
-    private fun drawBall(x: Float, y: Float, z: Float, qw: Float, qx: Float, qy: Float, qz: Float, id: Int, radius: Float = PoolSpec.BALL_R.toFloat()) {
+    /**
+     * 专用球体光照：线性空间 PBR 风格。
+     * 3 盏暖色顶灯按面光源多采样拉出真实高光斑；Fresnel 环境反射（暖色窗带 + 绿色台呢反光）；
+     * 底部接触 AO 与邻近球接触 AO；ACES 影调映射 + gamma。
+     */
+    private fun drawBallMesh(
+        model: FloatArray,
+        tex: Int,
+        tintR: Float, tintG: Float, tintB: Float,
+        alpha: Float = 1f,
+        neighborDirX: Float = 0f, neighborDirY: Float = -1f, neighborDirZ: Float = 0f,
+        neighborAO: Float = 0f,
+        neighborShade: Float = 1f,
+    ) {
+        ballProg.use()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        ballProg.setInt("uTex", 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texEnv)
+        ballProg.setInt("uEnvTex", 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        ballProg.setMat4("uViewProj", frameViewProj)
+        ballProg.setVec3("uCamPos", frameCamPos.x, frameCamPos.y, frameCamPos.z)
+        ballProg.setVec3("uL0", -0.74f, 1.22f, 0.12f)
+        ballProg.setVec3("uL1", 0.02f, 1.34f, -0.06f)
+        ballProg.setVec3("uL2", 0.74f, 1.22f, 0.12f)
+        ballProg.setVec3("uBallLight", 1.0f, 0.86f, 0.68f)
+        ballProg.setMat4("uModel", model)
+        ballProg.setVec3("uTint", tintR, tintG, tintB)
+        ballProg.setFloat("uAlpha", alpha)
+        ballProg.setVec3("uNeighborDir", neighborDirX, neighborDirY, neighborDirZ)
+        ballProg.setFloat("uNeighborAO", neighborAO)
+        ballProg.setFloat("uNeighborShade", neighborShade)
+        GLES30.glBindVertexArray(sphere.vao)
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, sphere.indexCount, GLES30.GL_UNSIGNED_INT, 0)
+        GLES30.glBindVertexArray(0)
+    }
+
+    private var frameViewProj: FloatArray = GlMath.identity()
+    private var frameCamPos: Vec3 = Vec3(0f, 3f, 4f)
+
+    private fun drawBall(
+        x: Float, y: Float, z: Float, qw: Float, qx: Float, qy: Float, qz: Float, id: Int,
+        radius: Float = PoolSpec.BALL_R.toFloat(),
+        neighborDirX: Float = 0f, neighborDirZ: Float = 0f, neighborAO: Float = 0f, neighborShade: Float = 1f,
+    ) {
         val rot = GlMath.rotationQuat(qw, qx, qy, qz)
         val model = mul(mul(t(x, y, z), rot), s(radius, radius, radius))
-        val tr = if (id == 0) 1.09f else 1f
-        val tg = if (id == 0) 1.07f else 1f
-        val tb = if (id == 0) 1.02f else 1f
-        drawMesh(
-            sphere, model, tex = ballTex[id], useTex = true,
-            tintR = tr, tintG = tg, tintB = tb,
-            spec = 1.05f, shininess = 22f,
-            env = 1.72f, coat = 1.45f, metal = 0f,
-            rimR = 0.34f, rimG = 0.44f, rimB = 0.56f, rim = 0.22f,
+        // 母球在线性空间略压暗，避免白球高光/暗部全部过曝成一片白，保留立体感与高光层次
+        // 母球：略偏冷的白平衡抵消暖色顶灯，保持象牙白而非发黄/发灰
+        val tr = if (id == 0) 0.72f else 1f
+        val tg = if (id == 0) 0.76f else 1f
+        val tb = if (id == 0) 0.93f else 1f
+        drawBallMesh(
+            model, ballTex[id], tr, tg, tb,
+            neighborDirX = neighborDirX, neighborDirY = 0f, neighborDirZ = neighborDirZ,
+            neighborAO = neighborAO, neighborShade = neighborShade,
         )
     }
 
     private fun drawBallsOpaque(snap: PoolSnapshot, now: Long) {
+        val r = PoolSpec.BALL_R.toFloat()
+        // 先画活动球；根据邻近球计算接触遮蔽方向与强度，让球堆缝隙和接触面更立体
         for (b in snap.balls) {
-            if (!b.pocketed) {
-                drawBall(b.x, PoolSpec.BALL_R.toFloat(), b.z, b.qw, b.qx, b.qy, b.qz, b.id)
+            if (b.pocketed) continue
+            var nx = 0f
+            var nz = 0f
+            var wsum = 0f
+            var count = 0
+            for (o in snap.balls) {
+                if (o.pocketed || o.id == b.id) continue
+                val dx = o.x - b.x
+                val dz = o.z - b.z
+                val d = hypot(dx, dz)
+                if (d > 1e-4f && d < 2f * r + 0.052f) {
+                    val w = (1f - (d - 2f * r) / 0.052f).coerceIn(0f, 1f)
+                    nx += dx / d * w
+                    nz += dz / d * w
+                    wsum += w
+                    count++
+                }
             }
+            val nlen = hypot(nx, nz)
+            val dirX = if (nlen > 1e-4f) nx / nlen else 0f
+            val dirZ = if (nlen > 1e-4f) nz / nlen else 0f
+            val dirAmt = (nlen.coerceAtMost(1.8f) / 1.8f) * 0.50f + (wsum.coerceAtMost(2.2f) / 2.2f) * 0.10f
+            val shade = 1f - (count * 0.03f).coerceAtMost(0.16f)
+            drawBall(
+                b.x, r, b.z, b.qw, b.qx, b.qy, b.qz, b.id,
+                neighborDirX = dirX, neighborDirZ = dirZ, neighborAO = dirAmt, neighborShade = shade,
+            )
         }
         for (id in 0 until 16) {
             val start = sinkStartNanos[id]
@@ -650,10 +731,9 @@ class PoolRenderer(
             val e = tt * tt * (3f - 2f * tt)
             val x = lerp(sinkFromX[id], p.x.toFloat(), e)
             val z = lerp(sinkFromZ[id], p.z.toFloat(), e)
-            val y = PoolSpec.BALL_R.toFloat() - (PoolSpec.BALL_R.toFloat() + 0.085f) * tt * tt
+            val y = r - (r + 0.085f) * tt * tt
             val b = snap.balls.firstOrNull { it.id == id }
-            val r = PoolSpec.BALL_R.toFloat() * (1f - 0.10f * tt)
-            drawBall(x, y, z, b?.qw ?: 1f, b?.qx ?: 0f, b?.qy ?: 0f, b?.qz ?: 0f, id, r)
+            drawBall(x, y, z, b?.qw ?: 1f, b?.qx ?: 0f, b?.qy ?: 0f, b?.qz ?: 0f, id, r * (1f - 0.10f * tt))
         }
     }
 
@@ -901,11 +981,11 @@ class PoolRenderer(
         val r = PoolSpec.BALL_R.toFloat()
         for (b in snap.balls) {
             if (b.pocketed) continue
-            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.68f)
-            val wide = 2.72f * r
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.74f)
+            val wide = 2.88f * r
             drawUnlit(plane, mul(t(b.x - 0.006f, 0.0015f, b.z - 0.005f), s(wide, 1f, wide)))
-            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.98f)
-            val core = 1.84f * r
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 1.0f)
+            val core = 1.92f * r
             drawUnlit(plane, mul(t(b.x, 0.0018f, b.z), s(core, 1f, core)))
         }
 
@@ -920,15 +1000,8 @@ class PoolRenderer(
         // 自由球半透明全息预览球
         val ghost = snap.ghostCue
         if (ghost != null) {
-            litProg.use()
-            bindLitFrame(cam)
             val model = mul(t(ghost.x, r, ghost.z), s(r, r, r))
-            drawMesh(
-                sphere, model, tex = ballTex[0], useTex = true,
-                tintR = 1f, tintG = 1f, tintB = 1f, alpha = 0.42f,
-                spec = 0.72f, shininess = 24f, env = 1.3f, coat = 0.9f,
-                rimR = 0.55f, rimG = 0.75f, rimB = 0.9f, rim = 0.5f,
-            )
+            drawBallMesh(model, ballTex[0], 0.72f, 0.76f, 0.92f, alpha = 0.50f)
         }
 
         GLES30.glDepthMask(true)
@@ -1126,6 +1199,121 @@ class PoolRenderer(
         private const val SINK_MS = 430f
         private const val CUE_CONTACT_SECONDS = 0.07f
         private const val CUE_ANIM_SECONDS = 0.52f
+
+        private val BALL_FRAGMENT = """
+            #version 300 es
+            precision highp float;
+            in vec3 vWorldPos;
+            in vec3 vNormal;
+            in vec2 vUv;
+            uniform sampler2D uTex;
+            uniform sampler2D uEnvTex;
+            uniform vec3 uTint;
+            uniform float uAlpha;
+            uniform vec3 uCamPos;
+            uniform vec3 uL0;
+            uniform vec3 uL1;
+            uniform vec3 uL2;
+            uniform vec3 uBallLight;
+            uniform vec3 uNeighborDir;
+            uniform float uNeighborAO;
+            uniform float uNeighborShade;
+            out vec4 outColor;
+
+            const float BALL_R = 0.028575;
+            const float F0 = 0.06;
+
+            vec3 aces(vec3 x) {
+                const float a = 2.51;
+                const float b = 0.03;
+                const float c = 2.43;
+                const float d = 0.59;
+                const float e = 0.14;
+                return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+            }
+
+            // 真实球厅环境反射贴图（等距柱状投影，绕 +Y 轴，u=0.5 对准 -X 母球端/镜头侧）
+            vec3 envBall(vec3 R) {
+                float u = atan(R.z, -R.x) * 0.159154943 + 0.5;
+                float v = acos(clamp(R.y, -1.0, 1.0)) * 0.318309886;
+                vec3 e = texture(uEnvTex, vec2(u, v)).rgb;
+                return pow(e, vec3(2.2));
+            }
+
+            void main() {
+                vec3 N = normalize(vNormal);
+                vec3 V = normalize(uCamPos - vWorldPos);
+                float ndv = clamp(dot(N, V), 0.0, 1.0);
+                vec3 R = reflect(-V, N);
+
+                // sRGB 贴图 → 线性空间；最后 ACES + gamma，得到真实漆面球的对比度与色彩
+                vec3 texCol = texture(uTex, vUv).rgb;
+                vec3 albedo = pow(texCol, vec3(2.2)) * uTint;
+
+                // 底部贴台接触 AO + 邻近球接触 AO
+                float height = clamp((vWorldPos.y - BALL_R) / BALL_R, -1.0, 1.0);
+                float bottomAO = smoothstep(-0.99, -0.30, height);
+                float contactAO = mix(0.22, 1.0, bottomAO);
+                float nFacing = smoothstep(-0.35, 0.85, dot(N, uNeighborDir));
+                float neighborAO = (1.0 - uNeighborAO * nFacing) * uNeighborShade;
+                float ao = contactAO * neighborAO;
+
+                // 三盏暖色顶灯：漫反射 + 面光源镜面反射
+                vec3 directDiff = vec3(0.0);
+                vec3 directSpec = vec3(0.0);
+                vec3 lights[3] = vec3[3](uL0, uL1, uL2);
+                for (int i = 0; i < 3; i++) {
+                    vec3 toL = lights[i] - vWorldPos;
+                    float d2 = dot(toL, toL);
+                    vec3 L = toL * inversesqrt(max(d2, 1e-6));
+                    float att = 1.0 / (0.50 + 0.62 * d2);
+                    float ndl = max(dot(N, L), 0.0);
+                    directDiff += vec3(ndl * att);
+
+                    // 用 4 个略微错开的虚拟发光点近似圆角矩形面光源，高光更长更柔和
+                    vec3 tx = cross(vec3(0.0, 0.0, 1.0), L);
+                    float txl = length(tx);
+                    tx = txl > 0.05 ? tx / txl : vec3(1.0, 0.0, 0.0);
+                    vec3 ty = cross(L, tx);
+                    // 五个错位虚拟发光点：模拟长条灯罩在球面拉长、带柔边的倒影
+                    vec3 La = normalize(L + tx * 0.060 + ty * 0.034);
+                    vec3 Lb = normalize(L - tx * 0.060 + ty * 0.034);
+                    vec3 Lc = normalize(L + ty * 0.040 - tx * 0.022);
+                    vec3 Ld = normalize(L - ty * 0.042 + tx * 0.020);
+                    float r0 = max(dot(R, L), 0.0);
+                    float ra = max(dot(R, La), 0.0);
+                    float rb = max(dot(R, Lb), 0.0);
+                    float rc = max(dot(R, Lc), 0.0);
+                    float rd = max(dot(R, Ld), 0.0);
+                    float core = (pow(r0, 180.0) + pow(ra, 180.0) + pow(rb, 180.0) + pow(rc, 180.0) + pow(rd, 180.0)) / 5.0;
+                    float mid = (pow(r0, 28.0) + pow(ra, 28.0) + pow(rb, 28.0) + pow(rc, 28.0) + pow(rd, 28.0)) / 5.0;
+                    float halo = pow(r0, 5.0);
+                    float lobe = core * 96.0 + mid * 22.0 + halo * 0.32;
+                    directSpec += vec3(lobe * att);
+                }
+
+                float fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 4.5);
+                vec3 lightColor = uBallLight;
+                // 底部与邻近球遮挡同样削弱直射光，让球体下半部与球堆接触面更暗、更立体
+                float directOcc = mix(0.30, 1.0, bottomAO) * (1.0 - 0.45 * uNeighborAO * nFacing);
+                vec3 directLight = directDiff * lightColor * 0.64 * directOcc;
+
+                // 环境光：上方暖灰、下方带绿色台呢反弹
+                float upN = N.y * 0.5 + 0.5;
+                vec3 ambientIrr = mix(vec3(0.022, 0.070, 0.046), vec3(0.112, 0.106, 0.098), smoothstep(0.0, 0.92, upN));
+                // 反射光源比漫反射更接近白色（真实灯罩高光在有色球面上依然是白色）
+                vec3 specLight = mix(lightColor, vec3(1.0), 0.70);
+
+                vec3 col = albedo * (directLight + ambientIrr * ao);
+                col += fresnel * directSpec * specLight;
+                col += envBall(R) * fresnel * 2.05;
+
+                // 影调映射（ACES）后做 gamma 输出
+                col = aces(col * 1.0);
+                col = pow(col, vec3(1.0 / 2.2));
+                outColor = vec4(col, uAlpha);
+            }
+        """.trimIndent()
 
         private val LIT_VERTEX = """
             #version 300 es

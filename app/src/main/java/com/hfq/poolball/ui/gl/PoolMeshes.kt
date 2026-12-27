@@ -41,7 +41,7 @@ object PoolMeshes {
     private const val WOOD_UV_SCALE = 0.9f
 
     /** 经纬球，半径 1，极轴沿 Y。uv.y=0 在北极、1 在南极。 */
-    fun sphere(slices: Int = 48, stacks: Int = 32): MeshData {
+    fun sphere(slices: Int = 64, stacks: Int = 44): MeshData {
         val mb = MeshBuilder()
         for (i in 0..stacks) {
             val vFrac = i.toFloat() / stacks

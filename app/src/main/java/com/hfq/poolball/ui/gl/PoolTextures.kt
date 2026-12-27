@@ -673,6 +673,76 @@ object PoolTextures {
     }
 
     /**
+     * 球面反射环境（等距柱状投影 1024×512）：
+     * 上方：暗色天花板 + 三盏暖色长条灯罩 + 天花梁剪影 + 两侧暖色壁灯；
+     * 下方：大面积绿色台呢倒影（越靠下越暗），模拟真实球厅里球面反射出的环境。
+     * 水平方向按“-X（母球端/相机侧）”为中心对齐，u=0.5 对应正对镜头的反射方向。
+     */
+    fun envBitmap(): Bitmap {
+        val w = 1024
+        val h = 512
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        // 垂直渐变：天花板暗 → 暖墙 → 台呢绿 → 地板暗
+        val bg = Paint().apply {
+            shader = android.graphics.LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    argb(255, 8, 7, 8),
+                    argb(255, 19, 15, 13),
+                    argb(255, 38, 27, 21),
+                    argb(255, 56, 36, 24),
+                    argb(255, 28, 21, 18),
+                    argb(255, 14, 54, 36),
+                    argb(255, 20, 102, 68),
+                    argb(255, 17, 86, 58),
+                    argb(255, 8, 36, 25),
+                    argb(255, 4, 13, 10),
+                ),
+                floatArrayOf(0.0f, 0.17f, 0.32f, 0.46f, 0.50f, 0.525f, 0.56f, 0.72f, 0.88f, 1.0f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
+
+        fun glowOval(cx: Float, cy: Float, rx: Float, ry: Float, colors: IntArray, stops: FloatArray) {
+            c.save()
+            c.translate(cx, cy)
+            c.scale(1f, ry / rx)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.RadialGradient(0f, 0f, rx, colors, stops, android.graphics.Shader.TileMode.CLAMP)
+            }
+            c.drawCircle(0f, 0f, rx, p)
+            c.restore()
+        }
+
+        // 暖色环境雾光（灯罩周围的天花板被柔光照亮）
+        glowOval(512f, 82f, 310f, 66f, intArrayOf(argb(60, 255, 190, 120), argb(26, 255, 180, 110), argb(0, 255, 170, 100)), floatArrayOf(0f, 0.55f, 1f))
+
+        // 天花梁/吊架剪影，增加反射层次
+        val beamDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(140, 8, 7, 7); strokeWidth = 16f }
+        c.drawLine(300f, 0f, 300f, 150f, beamDark)
+        c.drawLine(724f, 0f, 724f, 150f, beamDark)
+        c.drawLine(0f, 112f, w.toFloat(), 112f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(95, 8, 7, 7); strokeWidth = 9f })
+
+        // 三盏暖色长条灯罩
+        val lampColors = intArrayOf(argb(255, 255, 250, 236), argb(252, 255, 236, 200), argb(230, 255, 208, 148), argb(88, 200, 128, 64), argb(0, 120, 70, 30))
+        val lampStops = floatArrayOf(0f, 0.38f, 0.68f, 0.88f, 1f)
+        glowOval(512f, 66f, 112f, 30f, lampColors, lampStops)
+        glowOval(356f, 82f, 94f, 26f, lampColors, lampStops)
+        glowOval(668f, 82f, 94f, 26f, lampColors, lampStops)
+
+        // 两侧墙面暖色壁灯
+        val sconceColors = intArrayOf(argb(190, 255, 206, 140), argb(96, 235, 160, 90), argb(0, 180, 110, 60))
+        glowOval(128f, 212f, 80f, 30f, sconceColors, floatArrayOf(0f, 0.5f, 1f))
+        glowOval(896f, 212f, 80f, 30f, sconceColors, floatArrayOf(0f, 0.5f, 1f))
+
+        // 台呢倒影中的淡淡顶灯光斑
+        glowOval(512f, 330f, 220f, 60f, intArrayOf(argb(26, 180, 240, 200), argb(0, 120, 200, 160)), floatArrayOf(0f, 1f))
+        return bmp
+    }
+
+    /**
      * 浅色枫木（用于球杆前肢，可平铺）：纹理沿 V（球杆长度方向）延伸，
      * 在圆周方向 U 上变化，贴合 taper 圆柱的 UV 排布。
      */
