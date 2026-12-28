@@ -1084,11 +1084,11 @@ object PoolTextures {
         val h = 256
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(argb(255, 14, 11, 9))
-        // 很淡的菱形网篮暗纹（深色袋兜内壁的质感，不能太抢眼像音箱网罩）
+        c.drawColor(argb(255, 70, 57, 46))
+        // 深色皮革/金属网篮的菱形编织纹理（保持暗色但清晰可辨，不再是一片纯黑）
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            strokeWidth = 1.3f
-            color = argb(42, 62, 52, 43)
+            strokeWidth = 1.8f
+            color = argb(205, 175, 145, 112)
         }
         val gap = 18
         for (k in -h until w + h step gap) {
@@ -1096,7 +1096,7 @@ object PoolTextures {
             c.drawLine(k.toFloat(), 0f, k - h.toFloat(), h.toFloat(), linePaint)
         }
         // 交点小亮点
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(48, 86, 72, 56) }
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(225, 205, 175, 140) }
         for (y in 0 until h step gap) {
             for (x in 0 until w step gap) {
                 c.drawCircle(x + gap * 0.5f, y.toFloat(), 1.3f, dotPaint)
@@ -1110,7 +1110,7 @@ object PoolTextures {
         for (y in 0 until h) for (x in 0 until w) {
             val dx = (x - cx) / cx; val dy = (y - cy) / cy
             val d = sqrt((dx * dx + dy * dy).toDouble()).toFloat().coerceIn(0f, 1f)
-            val k = (0.25f + 0.50f * (1f - d * d)) * (0.86f + rnd.nextFloat() * 0.28f)
+            val k = (0.68f + 0.32f * (1f - d * d)) * (0.88f + rnd.nextFloat() * 0.24f)
             val px = pixels[y * w + x]
             val r = (((px shr 16 and 0xFF) * k).toInt()).coerceIn(0, 255)
             val g = (((px shr 8 and 0xFF) * k).toInt()).coerceIn(0, 255)
@@ -1118,6 +1118,38 @@ object PoolTextures {
             pixels[y * w + x] = argb(255, r, g, b)
         }
         bmp.setPixels(pixels, 0, w, 0, 0, w, h)
+        return bmp
+    }
+
+    /**
+     * 袋口开孔遮罩（白色=开孔）：世界矩形映射到 1024×584，
+     * 供 lit 片元着色器对台呢/木框/底板做 discard，切出真实半圆形袋口缺口。
+     */
+    fun pocketCutMaskBitmap(): Bitmap {
+        val w = 1024
+        val h = 584
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        val minX = PoolMeshes.POCKET_CUT_MIN_X
+        val maxX = PoolMeshes.POCKET_CUT_MAX_X
+        val minZ = PoolMeshes.POCKET_CUT_MIN_Z
+        val maxZ = PoolMeshes.POCKET_CUT_MAX_Z
+        val sx = w / (maxX - minX)
+        val sy = h / (maxZ - minZ)
+        for (shape in PoolMeshes.pocketShapesWorld()) {
+            val path = Path()
+            shape.points.forEachIndexed { i, (x, z) ->
+                val px = (x - minX) * sx
+                val py = (z - minZ) * sy
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            path.close()
+            c.drawPath(path, paint)
+        }
         return bmp
     }
 

@@ -220,8 +220,10 @@ class PoolRenderer(
     private lateinit var vignetteProg: GlProgram
 
     private lateinit var sphere: GlMesh
-    private lateinit var pocketLips: GlMesh
-    private lateinit var pocketHoles: GlMesh
+    private lateinit var pocketWoodBevel: GlMesh
+    private lateinit var pocketWoodWalls: GlMesh
+    private lateinit var pocketDarkWalls: GlMesh
+    private lateinit var pocketFloor: GlMesh
     private lateinit var plane: GlMesh
     private lateinit var disc: GlMesh
     private lateinit var cushions: GlMesh
@@ -255,6 +257,7 @@ class PoolRenderer(
     private var texShadowBall = 0
     private var texShadowFloor = 0
     private var texPocketInner = 0
+    private var texPocketCut = 0
     private val ballTex = IntArray(16)
 
     private var dynVao = 0
@@ -305,8 +308,11 @@ class PoolRenderer(
         vignetteProg = GlProgram.compile(VIGNETTE_VERTEX, VIGNETTE_FRAGMENT, "vignette", emptyList())
 
         sphere = uploadMesh(PoolMeshes.sphere(64, 44))
-        pocketLips = uploadMesh(PoolMeshes.pocketLipsMesh())
-        pocketHoles = uploadMesh(PoolMeshes.pocketHolesMesh(y = 0.0610f))
+        val cavity = PoolMeshes.pocketCavityMeshes()
+        pocketWoodBevel = uploadMesh(cavity.woodBevel)
+        pocketWoodWalls = uploadMesh(cavity.woodWalls)
+        pocketDarkWalls = uploadMesh(cavity.darkWalls)
+        pocketFloor = uploadMesh(cavity.floor)
         plane = uploadMesh(PoolMeshes.plane(1f, 1f))
         disc = uploadMesh(PoolMeshes.disc())
         cushions = uploadMesh(PoolMeshes.cushions())
@@ -351,6 +357,7 @@ class PoolRenderer(
         texShadowBall = PoolTextures.upload(PoolTextures.shadowBitmap(128, 0.90f, 0.75f), false, false, mipmaps = false)
         texShadowFloor = PoolTextures.upload(PoolTextures.shadowBitmap(256, 0.76f, 1.30f), false, false, mipmaps = false)
         texPocketInner = PoolTextures.upload(PoolTextures.pocketInteriorBitmap(), true, true)
+        texPocketCut = PoolTextures.upload(PoolTextures.pocketCutMaskBitmap(), false, false, mipmaps = false)
         for (i in 0 until 16) {
             ballTex[i] = PoolTextures.upload(PoolTextures.ballBitmap(i, typeface), true, false)
         }
@@ -501,6 +508,16 @@ class PoolRenderer(
         litProg.setVec3("uLightColor", 0.86f, 0.79f, 0.67f)
         litProg.setInt("uTex", 0)
         litProg.setInt("uNormalTex", 2)
+        litProg.setInt("uCutMask", 3)
+        litProg.setVec4(
+            "uCutRect",
+            PoolMeshes.POCKET_CUT_MIN_X, PoolMeshes.POCKET_CUT_MIN_Z,
+            PoolMeshes.POCKET_CUT_MAX_X - PoolMeshes.POCKET_CUT_MIN_X,
+            PoolMeshes.POCKET_CUT_MAX_Z - PoolMeshes.POCKET_CUT_MIN_Z,
+        )
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texPocketCut)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
     private fun drawMesh(
@@ -528,6 +545,7 @@ class PoolRenderer(
         sheenR: Float = 0f,
         sheenG: Float = 0f,
         sheenB: Float = 0f,
+        cutPocket: Boolean = false,
     ) {
         if (useTex && tex != 0) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -558,6 +576,7 @@ class PoolRenderer(
         litProg.setVec3("uRimColor", rimR, rimG, rimB)
         litProg.setFloat("uRim", rim)
         litProg.setVec3("uEmissive", emissiveR, emissiveG, emissiveB)
+        litProg.setFloat("uUseCut", if (cutPocket) 1f else 0f)
         GLES30.glBindVertexArray(mesh.vao)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindVertexArray(0)
@@ -606,7 +625,7 @@ class PoolRenderer(
         }
         drawMesh(cubeDeck, t(0f, -0.032f, 0f), tex = texWood, useTex = true, tintR = 0.62f, tintG = 0.55f, tintB = 0.50f,
             spec = 0.32f, shininess = 20f, env = 0.30f, coat = 0.20f,
-            normalTex = texWoodN, bump = 0.45f)
+            normalTex = texWoodN, bump = 0.45f, cutPocket = true)
         for (sz in intArrayOf(-1, 1)) {
             drawMesh(cubeApronLong, t(0f, -0.095f, 0.76f * sz), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.76f, tintB = 0.70f,
                 spec = 0.64f, shininess = 30f, env = 0.60f, coat = 0.48f,
@@ -622,14 +641,15 @@ class PoolRenderer(
         drawMesh(plane, feltModel, tex = texFelt, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
             spec = 0.032f, shininess = 10f, env = 0.025f,
             normalTex = texFeltN, bump = 0.42f, nrmScaleU = 16f, nrmScaleV = 8f,
-            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)
+            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f,
+            cutPocket = true)
     }
 
     /** 木框顶轨、巧粉、库边（画在台呢阴影之后，覆盖边缘阴影）。 */
     private fun drawTableTrim() {
         drawMesh(railsMesh, GlMath.identity(), tex = texWood, useTex = true, tintR = 0.97f, tintG = 0.88f, tintB = 0.81f,
             spec = 0.92f, shininess = 34f, env = 0.78f, coat = 0.70f,
-            normalTex = texWoodN, bump = 0.84f)
+            normalTex = texWoodN, bump = 0.84f, cutPocket = true)
         val chalkZ = PoolSpec.VIS_W.toFloat() + PoolSpec.RAIL_W.toFloat() * 0.56f
         val chalkModel = mul(
             mul(t(-0.22f, PoolSpec.RAIL_TOP.toFloat() + 0.0105f, chalkZ), GlMath.rotationY(0.52f)),
@@ -728,15 +748,26 @@ class PoolRenderer(
     }
 
     private fun drawPocketsAndSights() {
-        // 异形袋口内部：极暗袋兜底色 + 很淡的菱形网篮暗纹
-        drawMesh(pocketHoles, GlMath.identity(), tex = texPocketInner, useTex = true,
-            tintR = 0.95f, tintG = 0.88f, tintB = 0.78f,
-            spec = 0.08f, shininess = 16f, env = 0.06f)
-        // 顺滑的深棕皮革袋口圆唇，沿异形洞口整圈包边，提升立体感与完成度
-        drawMesh(pocketLips, GlMath.identity(), tex = texLeather, useTex = true,
-            tintR = 0.58f, tintG = 0.40f, tintB = 0.26f,
-            spec = 0.58f, shininess = 28f, env = 0.42f, coat = 0.34f,
-            rimR = 0.45f, rimG = 0.32f, rimB = 0.20f, rim = 0.06f)
+        // 真实开孔内的袋兜：木框位置的内壁用原木纹贴图，台呢侧内壁与袋底用深色网篮纹理。
+        // 无任何皮革圆环/黄铜圈/黑色包边。
+        drawMesh(pocketWoodBevel, GlMath.identity(), tex = texWood, useTex = true,
+            tintR = 0.98f, tintG = 0.87f, tintB = 0.76f,
+            spec = 0.42f, shininess = 22f, env = 0.34f, coat = 0.24f,
+            normalTex = texWoodN, bump = 0.55f,
+            emissiveR = 0.045f, emissiveG = 0.032f, emissiveB = 0.022f)
+        drawMesh(pocketWoodWalls, GlMath.identity(), tex = texWood, useTex = true,
+            tintR = 0.96f, tintG = 0.84f, tintB = 0.72f,
+            spec = 0.34f, shininess = 20f, env = 0.30f, coat = 0.20f,
+            normalTex = texWoodN, bump = 0.55f,
+            emissiveR = 0.075f, emissiveG = 0.052f, emissiveB = 0.034f)
+        drawMesh(pocketDarkWalls, GlMath.identity(), tex = texPocketInner, useTex = true,
+            tintR = 1.12f, tintG = 1.02f, tintB = 0.92f,
+            spec = 0.14f, shininess = 16f, env = 0.10f,
+            emissiveR = 0.055f, emissiveG = 0.042f, emissiveB = 0.032f)
+        drawMesh(pocketFloor, GlMath.identity(), tex = texPocketInner, useTex = true,
+            tintR = 1.18f, tintG = 1.08f, tintB = 0.96f,
+            spec = 0.18f, shininess = 18f, env = 0.14f,
+            emissiveR = 0.075f, emissiveG = 0.058f, emissiveB = 0.042f)
         // 木框上的珍珠贝菱形瞄点
         val rot45 = GlMath.rotationY((45.0 * Math.PI / 180.0).toFloat())
         val diamondY = PoolSpec.RAIL_TOP.toFloat() + 0.0004f
@@ -1506,6 +1537,9 @@ class PoolRenderer(
             uniform vec3 uRimColor;
             uniform float uRim;
             uniform sampler2D uNormalTex;
+            uniform sampler2D uCutMask;
+            uniform vec4 uCutRect;
+            uniform float uUseCut;
             uniform float uBump;
             uniform vec2 uNormalScale;
             uniform float uSheen;
@@ -1537,6 +1571,12 @@ class PoolRenderer(
             }
 
             void main() {
+                if (uUseCut > 0.5) {
+                    vec2 cuv = (vWorldPos.xz - uCutRect.xy) / uCutRect.zw;
+                    if (cuv.x > 0.0 && cuv.x < 1.0 && cuv.y > 0.0 && cuv.y < 1.0) {
+                        if (texture(uCutMask, cuv).a > 0.5) discard;
+                    }
+                }
                 vec4 base = uTint;
                 if (uUseTex > 0.5) {
                     vec4 tex = texture(uTex, vUv * uUvScale);

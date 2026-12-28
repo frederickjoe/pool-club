@@ -89,7 +89,7 @@ app/src/main/java/com/hfq/poolball/
 2. 地面阴影层（关深度测试、开混合、关深度写）：极宽环境遮蔽 → 圆角矩形 SDF 球台轮廓大阴影（`texShadowTable`，映射到 3.90m×2.60m 平面，台外形成柔和半影）→ 桌腿脚垫接触阴影（4 个径向柔影）。此时只有地面/地毯，随后台身绘制会覆盖阴影内部，只保留台外投影。
 3. 台身：桌腿/柱头/柱脚 → 底板 → 裙板 → 台呢（全部胡桃木材质带法线贴图；台呢带绒布法线 + sheen + 纤维贴图）。
 4. 台呢阴影层（关深度测试、开混合、关深度写）：每颗球三层阴影（接触核心 → 柔和环境晕 → 按三盏灯加权方向拉长的椭圆投影）→ 球杆投影（按顶灯位置与杆身高度向远离灯的一侧偏移、杆尾更远；5 层柔边，Liang–Barsky 裁剪到台面内）。该层先画在台呢上，随后库边/木框/球/球杆覆盖其上，避免与台呢深度精度冲突。
-5. 木框与库边：圆角木框顶轨（法线贴图）→ 巧粉 → 库边（与台呢同色同纤维绒布贴图 + 同密度法线 + 同强度 sheen）→ 袋口异形开口覆盖网格（角袋圆角水滴、中袋圆角椭圆槽，内部极暗底色 + 很淡菱形网篮暗纹）与顺滑深棕皮革圆唇（沿异形洞口整圈扫掠圆角截面，`pocketLipsMesh`）；木框/台呢网格不被切割，洞口周围木纹与绒布完整→ 顶轨瞄点（不透明）。
+5. 木框与库边：圆角木框顶轨（法线贴图）→ 巧粉 → 库边（同台呢绒布贴图 + 同密度法线 + 同强度 sheen；截面鼻端 r=7.5mm / 后沿 r=4.5mm 圆角，袋口斜切端再做 4.8mm 圆角过渡）→ 袋兜内壁/袋底（rail 侧木纹倒角与木纹纵壁、袋口内壁与袋底深色菱形网篮纹理；台呢/木框/底板在片元着色器中按袋口遮罩 discard 真实开孔）→ 顶轨瞄点（不透明）。
 6. 球、球杆：球（落袋下沉动画）→ 球杆（瞄准/出杆动画，关闭深度测试 + `glCullFace(GL_FRONT)` 背面剔除，抬高的杆尾自然越过库边/木框不被切开，且避免圆柱背面覆盖受光正面）。
 7. 半透明辅助层（深度测试开、写关）：假想球环/目标线/分离线/撞库预览、自由球光环与半透明预览球。
 8. 全屏暗角（`gl_VertexID` 全屏三角形）；帧末判断出杆/落袋动画是否仍需 `requestRender()`。
@@ -137,6 +137,11 @@ app/src/main/java/com/hfq/poolball/
 ## 音效资源
 
 `res/raw/` 共 6 个 16-bit 单声道 **44100Hz** WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_win / sfx_lose / sfx_ui_click`。其中 `sfx_ball_hit.wav` 与 `sfx_cushion.wav` 使用 CC0 真实录音，其余 4 个由 `tools/gen_sounds.py`（numpy）合成，重新生成：`python3 tools/gen_sounds.py`（脚本不会覆盖两个真实录音文件）。落袋音效已移除：`SoundFx` 不再加载 `sfx_pocket`，`PoolViewModel.drainPhysicsSounds()` 对 `SoundKind.POCKET` 直接忽略。
+
+## 袋口真实开孔
+
+- `PoolTextures.pocketCutMaskBitmap()` 按 `PoolMeshes.pocketShapesWorld()` 的 6 个袋口轮廓生成 1024×584 遮罩，映射世界矩形 `POCKET_CUT_MIN_X/MAX_X/MIN_Z/MAX_Z`；lit 片元着色器在 `uUseCut>0.5` 时采样 `uCutMask`（纹理单元 3），对木框顶轨、台呢与底板 `discard`，真实切出半圆形袋口缺口，洞口周围木框保留原木纹。
+- `PoolMeshes.pocketCavityMeshes()` 生成 `woodBevel / woodWalls / darkWalls / floor`：木框位置顶面与纵壁之间是木纹圆弧倒角（4 段四分之一圆弧），开后孔内侧壁为木纹纵壁；台呢侧内壁与袋底为深色菱形网篮纹理（亮度提升 + 轻微 emissive，不再一片黑）。
 
 - `sfx_ball_hit`（CC0 真实录音）：Freesound **“billiard ball clack” by Za-Games**，sound #539854，许可证 CC0 1.0（https://freesound.org/people/Za-Games/sounds/539854/）。原录音 44.1kHz 单声道，解码为 WAV 后去除直流、按峰值归一化到 0.90 并做首尾极短淡化；保留真实碰撞的密集模态、约 0.24s 自然余韵与环境感（质心约 2.1kHz，能量主要在 800~2500Hz 并带 2.5k~6k 清脆泛音）。
 - `sfx_cue_strike`：皮头冲击瞬态 900~5500Hz + 360~3700Hz 模态；质心约 0.87kHz，800~2500Hz 约 66%，衰减约 42ms，较球碰球柔和的“啪/笃”。
