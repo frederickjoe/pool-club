@@ -508,8 +508,10 @@ object PoolMeshes {
                 val ids = IntArray(pn)
                 val aOut = axisOut(end)
                 for (i in 0 until pn) {
-                    val q = profQ[i] - vNq[i] * e
-                    val yy = profY[i] - vNy[i] * e
+                    // 靠木框的外沿不参与端部内缩倒角，保持与木框内壁贴紧，避免切角封边与木头间露缝
+                    val keepOuter = profQ[i] >= cw - 0.0048f
+                    val q = if (keepOuter) profQ[i] else profQ[i] - vNq[i] * e
+                    val yy = if (keepOuter) profY[i] else profY[i] - vNy[i] * e
                     val cut = axialAt(q, endInner, endOuter)
                     val axial = if (end == 0) cut + d else cut - d
                     // 倒角法线 = 截面外法线 * cos(phi) + 端面轴向法线 * sin(phi)
@@ -532,7 +534,7 @@ object PoolMeshes {
             }
             fun addBand(a: IntArray, b: IntArray) {
                 for (i in 0 until pn - 1) {
-                    if (i == pn - 2) continue // 隐藏的外侧竖边
+                    // 外侧竖边也绘制，袋口切角处靠木框一侧被封边，不再漏缝
                     mb.addQuad(a[i], a[i + 1], b[i + 1], b[i])
                 }
             }
