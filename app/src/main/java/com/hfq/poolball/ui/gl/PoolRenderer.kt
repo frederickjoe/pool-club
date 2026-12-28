@@ -1285,64 +1285,73 @@ class PoolRenderer(
         val tipY = r + p.top * r + p.lift
         val footLen = CUE_LENGTH * ce
 
-        // 三盏顶灯分别投影：杆身圆柱越靠杆尾越高、影子离杆越远且半影越宽更虚
+        // 三盏顶灯分别投影；每盏灯用横向 alpha 渐变（中心实、边缘渐隐到 0）的连续软带，
+        // 避免多层硬边四边形叠加出方块/马赛克。
         val lampX = floatArrayOf(-0.74f, 0.02f, 0.74f)
         val lampY = floatArrayOf(1.22f, 1.34f, 1.22f)
         val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
-        val shadowCol = floatArrayOf(0.0f, 0.010f, 0.008f, 1f)
-        val steps = 14
+        val steps = 24
         val t0 = 0.02f
         val t1 = 0.93f
+        val lanes = floatArrayOf(-1f, -0.62f, -0.26f, 0f, 0.26f, 0.62f, 1f)
+        val laneFalloff = floatArrayOf(0f, 0.20f, 0.68f, 1f, 0.68f, 0.20f, 0f)
+        val maxX = PoolSpec.PLAY_L.toFloat() - 0.004f
+        val maxZ = PoolSpec.PLAY_W.toFloat() - 0.004f
 
         fun cueRadiusAt(t: Float): Float = when {
             t < 0.30f -> lerp(0.0058f, 0.0130f, t / 0.30f)
             else -> lerp(0.0130f, 0.0148f, ((t - 0.30f) / 0.70f).coerceIn(0f, 1f))
         }
-        fun songPoint(t: Float, li: Int): Pair<Float, Float> {
+        fun shadowPoint(t: Float, li: Int): Pair<Float, Float> {
             val hx = tipX - dx * footLen * t
             val hz = tipZ - dz * footLen * t
             val hy = (tipY + se * CUE_LENGTH * t).coerceAtMost(lampY[li] - 0.15f)
             val k = hy / (lampY[li] - hy)
             return (hx + (hx - lampX[li]) * k) to (hz + (hz - lampZ[li]) * k)
         }
-        val maxX = PoolSpec.PLAY_L.toFloat() - 0.004f
-        val maxZ = PoolSpec.PLAY_W.toFloat() - 0.004f
-        fun addTaperedStrip(lightIdx: Int, widthScale: Float, alpha: Float) {
+        fun addSoftStrip(lightIdx: Int, widthScale: Float, alpha: Float) {
             val pts = Array(steps + 1) { i ->
                 val t = lerp(t0, t1, i.toFloat() / steps)
-                val (x, z) = songPoint(t, lightIdx)
+                val (x, z) = shadowPoint(t, lightIdx)
                 val h = (tipY + se * CUE_LENGTH * t).coerceAtLeast(0.02f)
                 val rad = cueRadiusAt(t)
-                val halfW = (rad * 1.35f + 0.0032f + 0.028f * h) * widthScale
+                val halfW = (rad * 1.35f + 0.0032f + 0.026f * h) * widthScale
                 Triple(x to z, halfW, t)
             }
+            val col = floatArrayOf(0.0f, 0.010f, 0.008f)
+            val y = 0.0014f
             for (i in 0 until steps) {
                 val (c0, w0, _) = pts[i]
                 val (c1, w1, _) = pts[i + 1]
                 val mx = (c0.first + c1.first) * 0.5f
                 val mz = (c0.second + c1.second) * 0.5f
-                // 只画在台呢可玩区域内（后续库边/木框覆盖孔边），避免影子飘到地毯/地板
                 if (kotlin.math.abs(mx) > maxX || kotlin.math.abs(mz) > maxZ) continue
                 var tx = c1.first - c0.first; var tz = c1.second - c0.second
                 val l = hypot(tx, tz)
                 if (l < 1e-5f) continue
                 tx /= l; tz /= l
                 val nx = -tz; val nz = tx
-                val y = 0.0014f
-                val col = floatArrayOf(shadowCol[0], shadowCol[1], shadowCol[2], alpha)
-                cb.quad(
-                    c0.first + nx * w0, y, c0.second + nz * w0,
-                    c1.first + nx * w1, y, c1.second + nz * w1,
-                    c1.first - nx * w1, y, c1.second - nz * w1,
-                    c0.first - nx * w0, y, c0.second - nz * w0,
-                    col,
-                )
+                for (k in 0 until lanes.size - 1) {
+                    val f0 = lanes[k]; val f1 = lanes[k + 1]
+                    val a0 = alpha * laneFalloff[k]; val a1 = alpha * laneFalloff[k + 1]
+                    val x00 = c0.first + nx * w0 * f0; val z00 = c0.second + nz * w0 * f0
+                    val x10 = c1.first + nx * w1 * f0; val z10 = c1.second + nz * w1 * f0
+                    val x11 = c1.first + nx * w1 * f1; val z11 = c1.second + nz * w1 * f1
+                    val x01 = c0.first + nx * w0 * f1; val z01 = c0.second + nz * w0 * f1
+                    // 两个三角形，逐顶点 alpha 横向渐变 + 沿杆方向平滑过渡
+                    cb.vertex(x00, y, z00, floatArrayOf(col[0], col[1], col[2], a0))
+                    cb.vertex(x10, y, z10, floatArrayOf(col[0], col[1], col[2], a0))
+                    cb.vertex(x11, y, z11, floatArrayOf(col[0], col[1], col[2], a1))
+                    cb.vertex(x00, y, z00, floatArrayOf(col[0], col[1], col[2], a0))
+                    cb.vertex(x11, y, z11, floatArrayOf(col[0], col[1], col[2], a1))
+                    cb.vertex(x01, y, z01, floatArrayOf(col[0], col[1], col[2], a1))
+                }
             }
         }
         for (li in 0..2) {
-            // 外层宽而淡的半影 + 内层较实本影，三灯叠加形成柔和真实投影
-            addTaperedStrip(li, 1.85f, 0.060f)
-            addTaperedStrip(li, 1.0f, 0.125f)
+            // 宽柔外晕 + 较实内影，同为连续 alpha 渐变，三灯叠加得到自然软影
+            addSoftStrip(li, 2.10f, 0.140f)
+            addSoftStrip(li, 1.10f, 0.220f)
         }
     }
 

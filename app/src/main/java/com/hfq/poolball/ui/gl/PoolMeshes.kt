@@ -264,7 +264,8 @@ object PoolMeshes {
                 val a = 2.0 * PI * i / segments
                 mb.addVertex((cos(a) * r1).toFloat(), (sin(a) * r1).toFloat(), length, 0f, 0f, 1f, 0.5f + (cos(a) * 0.5).toFloat(), 0.5f + (sin(a) * 0.5).toFloat())
             }
-            for (i in 0 until segments) mb.addTri(c, first + i, first + i + 1)
+            // 与杆身一致的背面可见绕序（绘制时 glCullFace(GL_FRONT)），否则端盖会被剔除而露空
+            for (i in 0 until segments) mb.addTri(c, first + i + 1, first + i)
         }
         return mb.build()
     }
