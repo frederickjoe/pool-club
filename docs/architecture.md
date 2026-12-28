@@ -67,9 +67,14 @@ app/src/main/java/com/hfq/poolball/
   - 自由练习：不判负、不换人、母球落袋重新放置、清台提示。
 - 每次结算把结构化 `Notice` 追加到 `log`（最多 120 条）并更新 `resultSeq`；文案在 UI 按当前语言格式化，不在引擎写死文本。
 
+## 生涯统计
+
+- 仅 `MATCH` 模式累计；`PoolViewModel.onShotResolved` 把 `PoolMatch.lastShotShooter` 传给 `CareerStats.withShot(...)`，只有 `Players.HUMAN` 的出杆才累加 `totalShots / ballsPotted / fouls`，AI 的进球、犯规与出杆直接忽略；自由练习不记任何生涯数据。
+- 对局结束按 `winner` 累计 `gamesPlayed/gamesWon/currentWinStreak/bestWinStreak/eightBallWins`；同一局用 `careerRecordedFor == matchSerial` 防止重复结算。
+
 ## 自动存档
 
-- 键：`poolball_prefs/saved_game_v1`（JSON，`version=1`）。字段：mode、difficulty、seed、currentPlayer、humanGroup/aiGroup、breakDone、phase、ballInHand、kitchenOnly、placeX/Z、winner/winReason、shotCount、lastShotFoul、16 颗球的位置/四元数/落袋标记/袋号、log。
+- 键：`poolball_prefs/saved_game_v1`（JSON，`version=1`）。字段：mode、difficulty、seed、currentPlayer、humanGroup/aiGroup、breakDone、phase、ballInHand、kitchenOnly、placeX/Z、winner/winReason、shotCount、lastShotFoul、lastShotShooter（新字段，缺省回退人类）、16 颗球的位置/四元数/落袋标记/袋号、log。
 - 落盘时机：
   1. 新开/重开一局（PLACE_CUE）；
   2. 确认放置母球进入 AIM；
@@ -116,6 +121,7 @@ app/src/main/java/com/hfq/poolball/
 - **第一人称相机**（`PoolCamera.buildFirstPerson`）：机位在母球/放置预览后方 `FP_BACK=1.05m`、离台面 `FP_EYE_H=0.31m`；朝向为母球前方 `FP_AHEAD=1.35m`、`FP_TARGET_Y=-0.11m`（约下俯 10°），`FP_FOV_Y=66°`。视线水平投影与 `aimDir` 严格重合，因此瞄准/滑动时镜头与球杆方向始终一致。击球后（MOVING/AI 回合无 `aiming`/`ghostCue`）冻结在最近一次击球站位 `shotCue/shotDir` 观看球路，不跟随母球飞行；落袋/清台后回到第三人称。`CameraController.firstPersonState` 驱动顶部 `1P/3P` 按钮高亮与 GL `renderFirstPerson`，重置视角会退出第一人称。
 - 屏幕→台面：用当前帧相机矩阵（第一人称用 `buildFrame` 同一矩阵）重建射线，与 `y=BALL_R` 水平面求交；PLACE 模式单指拖动自由球；第三人称下双指拖动旋转、捏合缩放，ORBIT_ONLY 模式单指拖动带惯性、双击复位；第一人称下轨道手势禁用，避免破坏“视角=球杆方向”。
 - **相对滑动瞄准**：AIM 模式单指按下不改变瞄准角，移动时以水平位移比例 `dx/width` 调 `PoolViewModel.rotateAimBySwipe`，整屏宽度旋转 `AIM_SWIPE_DEG=150°`（不再使用触点绝对定位）；`− / +` 每次微调 0.03°（`AIM_FINE_STEP_DEG=0.03`）。
+- **第三人称旋转中心随母球微调**：`PoolCamera.orbitTarget(snap)` 以球台基准点 `(-0.23, 0, 0)` 为底，按 `ORBIT_CUE_FOLLOW=0.90` 向母球当前位置靠拢（保留 10% 球台基准偏移）；`eyeOf / build / screenToPlane` 都使用该动态中心，因此任意 yaw/pitch 旋转与缩放时母球都保持在画面中心附近（最远偏移约 0.15m，小于最小缩放距离 1.5m 时的半视宽 0.23m）。自由球放置阶段保持基准中心，避免拖动全息母球时相机跟随造成指针映射反馈漂移；母球不在台面时回退到最近击球位置。
 - 旋转方向：双指/单指向右拖动（dx>0）时 yaw 增大，相机向左绕台、画面跟随手指向右转；向左拖动则反向（`PoolOrbitTouchListener` 与 `PoolCamera.rotateByDrag` 使用同一符号约定）。
 - 旋转盘放大镜：`SpinPad` 按下时通过 `onDraggingChange` 上报 `GameScreen`，以根布局 `BottomStart` 独立浮层在旋转盘上方弹出 `SpinLoupe`（放大母球 + 带白边红点 + 杆法文字）；放大镜不参与 `ControlPanel` 测量，弹出/隐藏不会改变底部控件布局高度；松手时 `finally` 复位隐藏。
 - **右侧竖向力度滑杆** `VerticalPowerControl`：贴在屏幕右缘，向上滑动增大力度（1.0）、向下减小（0.04）；用 `awaitEachGesture { awaitFirstDown + drag }` 实现连续拖动，不依赖 Compose Slider 默认样式；仅在人类 AIM 阶段显示。

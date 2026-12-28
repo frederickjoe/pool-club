@@ -1,6 +1,7 @@
 package com.hfq.poolball.data
 
 import com.hfq.poolball.game.Difficulty
+import com.hfq.poolball.game.Players
 import org.json.JSONObject
 
 /** 生涯战绩（跨对局累计，仅统计人机对战，自由练习不计入）。 */
@@ -20,11 +21,15 @@ data class CareerStats(
     val winRatePercent: Int
         get() = if (gamesPlayed <= 0) 0 else ((gamesWon * 100.0) / gamesPlayed + 0.5).toInt()
 
-    fun withShot(pottedObjectBalls: Int, committedFoul: Boolean): CareerStats = copy(
-        totalShots = totalShots + 1,
-        ballsPotted = ballsPotted + pottedObjectBalls.coerceAtLeast(0),
-        fouls = fouls + if (committedFoul) 1 else 0,
-    )
+    /** 仅记录人类玩家的出杆；对手（AI）的击球、进球与犯规不计入生涯战绩。 */
+    fun withShot(pottedObjectBalls: Int, committedFoul: Boolean, shooter: Int = Players.HUMAN): CareerStats {
+        if (shooter != Players.HUMAN) return this
+        return copy(
+            totalShots = totalShots + 1,
+            ballsPotted = ballsPotted + pottedObjectBalls.coerceAtLeast(0),
+            fouls = fouls + if (committedFoul) 1 else 0,
+        )
+    }
 
     fun withMatchResult(humanWon: Boolean, wonWithLegalEight: Boolean = false): CareerStats {
         val newStreak = if (humanWon) currentWinStreak + 1 else 0

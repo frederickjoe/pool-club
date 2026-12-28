@@ -55,24 +55,50 @@ object PoolCamera {
     private const val FP_AHEAD = 1.35f
     private const val FP_TARGET_Y = -0.11f
 
-    fun eyeOf(pose: CameraPose): Vec3 {
+    // 第三人称旋转中心向母球靠拢的比例（保留少量球桌基准偏移）
+    private const val ORBIT_CUE_FOLLOW = 0.90f
+
+    fun eyeOf(pose: CameraPose, orbitTarget: Vec3 = target): Vec3 {
         val yaw = pose.yawDeg * PI.toFloat() / 180f
         val pitch = pose.pitchDeg * PI.toFloat() / 180f
         val cp = cos(pitch)
         return Vec3(
-            target.x + pose.distance * cp * cos(yaw),
-            target.y + pose.distance * sin(pitch),
-            target.z + pose.distance * cp * sin(yaw),
+            orbitTarget.x + pose.distance * cp * cos(yaw),
+            orbitTarget.y + pose.distance * sin(pitch),
+            orbitTarget.z + pose.distance * cp * sin(yaw),
         )
     }
 
-    fun build(pose: CameraPose, aspect: Float): CameraMatrices {
-        val eye = eyeOf(pose)
-        val view = GlMath.lookAt(eye, target, worldUp)
+    fun build(pose: CameraPose, aspect: Float, orbitTarget: Vec3 = target): CameraMatrices {
+        val eye = eyeOf(pose, orbitTarget)
+        val view = GlMath.lookAt(eye, orbitTarget, worldUp)
         val a = aspect.coerceAtLeast(0.05f)
         val proj = GlMath.perspective(FOV_Y, a, NEAR, FAR)
         val viewProj = GlMath.multiply(proj, view)
-        return CameraMatrices(eye, target, view, proj, viewProj, FOV_Y, a)
+        return CameraMatrices(eye, orbitTarget, view, proj, viewProj, FOV_Y, a)
+    }
+
+    /**
+     * 第三人称轨道相机的旋转中心：随母球（或自由球放置预览）位置做 90% 靠拢，
+     * 保留少量球台基准偏移，保证围绕球台旋转/缩放时母球始终留在视野中。
+     */
+    private fun orbitTarget(snap: PoolSnapshot?): Vec3 {
+        if (snap == null) return target
+        // 自由球放置阶段相机保持球台基准中心，避免拖动预览时相机跟随造成指针映射反馈漂移
+        if (snap.ghostCue != null) return target
+        val cue = snap.balls.firstOrNull { it.id == 0 }
+        val cx: Float
+        val cz: Float
+        when {
+            cue != null && !cue.pocketed -> { cx = cue.x; cz = cue.z }
+            snap.aiming -> { cx = snap.cueX; cz = snap.cueZ }
+            else -> { cx = snap.shotCueX; cz = snap.shotCueZ }
+        }
+        return Vec3(
+            target.x + (cx - target.x) * ORBIT_CUE_FOLLOW,
+            target.y,
+            target.z + (cz - target.z) * ORBIT_CUE_FOLLOW,
+        )
     }
 
     /**
@@ -116,7 +142,7 @@ object PoolCamera {
                 return buildFirstPerson(snap.shotCueX, snap.shotCueZ, snap.shotDirX, snap.shotDirZ, aspect)
             }
         }
-        return build(pose, aspect)
+        return build(pose, aspect, orbitTarget(snap))
     }
 
     /**

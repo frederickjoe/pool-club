@@ -121,6 +121,8 @@ class PoolMatch(
     var winReason: WinReason? = null
     var shotCount: Int = 0
     var lastShotFoul: Boolean = false
+    /** 最近一杆的出杆方（用于只统计人类玩家的生涯数据；旧存档缺省为人类）。 */
+    var lastShotShooter: Int = Players.HUMAN
     var lastPotted: List<Int> = emptyList()
     var lastShotNotices: List<Notice> = emptyList()
     val log: MutableList<Notice> = ArrayList()
@@ -152,6 +154,7 @@ class PoolMatch(
         winReason = null
         shotCount = 0
         lastShotFoul = false
+        lastShotShooter = Players.HUMAN
         lastPotted = emptyList()
         lastShotNotices = emptyList()
         log.clear()
@@ -321,6 +324,7 @@ class PoolMatch(
         if (hypot(dirX, dirZ) < 1e-9) return false
         val p = power.coerceIn(0.04, 1.0)
         val shooter = currentPlayer
+        lastShotShooter = shooter
         val g = groupOfPlayer(shooter)
         val ctx = ShotContext(
             shooter = shooter,
@@ -679,6 +683,7 @@ class PoolMatch(
         dst.winReason = winReason
         dst.shotCount = shotCount
         dst.lastShotFoul = lastShotFoul
+        dst.lastShotShooter = lastShotShooter
         dst.lastPotted = lastPotted
         dst.lastShotNotices = lastShotNotices
         dst.log.clear(); dst.log.addAll(log)
@@ -709,6 +714,7 @@ class PoolMatch(
         root.put("winReason", winReason?.name ?: JSONObject.NULL)
         root.put("shotCount", shotCount)
         root.put("lastShotFoul", lastShotFoul)
+        root.put("lastShotShooter", lastShotShooter)
         val balls = JSONArray()
         for (b in world.balls) {
             val o = JSONObject()
@@ -763,6 +769,7 @@ class PoolMatch(
                     ?.let { runCatching { WinReason.valueOf(it) }.getOrNull() }
                 m.shotCount = root.optInt("shotCount", 0)
                 m.lastShotFoul = root.optBoolean("lastShotFoul", false)
+                m.lastShotShooter = if (root.optInt("lastShotShooter", Players.HUMAN) == Players.AI) Players.AI else Players.HUMAN
 
                 val balls = root.optJSONArray("balls")
                 if (balls != null) {

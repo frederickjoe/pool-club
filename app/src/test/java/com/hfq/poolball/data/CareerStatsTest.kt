@@ -1,5 +1,6 @@
 package com.hfq.poolball.data
 
+import com.hfq.poolball.game.Players
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -27,6 +28,9 @@ class CareerStatsTest {
         assertEquals(3, s.ballsPotted)
         assertEquals(1, s.fouls)
         assertEquals(0, s.gamesPlayed)
+        // 对手（AI）的进球/犯规/出杆不得计入生涯战绩
+        val afterAi = s.withShot(pottedObjectBalls = 5, committedFoul = true, shooter = Players.AI)
+        assertEquals(s, afterAi)
     }
 
     @Test

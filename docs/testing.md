@@ -128,6 +128,12 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - 反馈“球下方那一圈黑影太大”后，收敛了每颗球的台呢阴影：环境晕 `2.28r→1.42r`（alpha `0.30→0.18`）、紧贴球底的接触核心 `1.56r→1.12r`、三灯加权投影偏移 `0.085→0.050`、长半轴 `1.36r+0.90·off→1.00r+0.45·off`、短半轴 `1.22r→0.98r`、alpha `0.36→0.16`。
 - 模拟器截图对比球堆与母球：原先球下大片暗绿色椭圆/黑圈消失，仅保留球底边缘一圈很窄的柔和接触阴影与极淡偏移影，球体轮廓更干净；`logcat` 无 GL/shader 错误。
 
+## 4.6 3P 旋转中心跟随母球 / 生涯战绩归属修复（2026-12-28）
+
+- **3P 旋转中心**：`PoolCamera.orbitTarget(snap)` 将第三人称轨道目标由固定点改为向母球位置靠拢 90%（`ORBIT_CUE_FOLLOW=0.90`）。模拟器实测开球位与击球后母球移动到球台中部时，默认 3P 视角下母球均保持在画面中央附近；数学上最小缩放距离 1.5m 时母球相对目标最大偏移约 0.15m，小于半视宽 0.23m，旋转到任意 yaw 都不会转出视野。自由球放置阶段不改中心，实测拖动全息母球时画面稳定、无相机跟随漂移。
+- **生涯战绩只统计人类**：根因是 `onShotResolved` 对所有出杆（包括 AI）调用 `career.withShot(lastPotted...)`，导致对手进球、犯规和出杆次数全部算进玩家生涯。现 `PoolMatch` 记录 `lastShotShooter`（随存档以缺省值兼容），`CareerStats.withShot(..., shooter)` 对非人类直接返回原值；单元测试在既有 `shotStatsAccumulatePotsAndFouls` 中补充 AI 出杆不改变战绩断言（仍 55 项全绿）。
+- **模拟器实测**：人类开球犯规（`fouls=1`）→ AI 获得自由球并打进 12 号球、连续出杆；读取 `poolball_prefs.career_stats_v1` 为 `totalShots=1, ballsPotted=0, fouls=1`，对手的 1 颗进球与后续出杆均未计入。
+
 ## 5. 真机补充建议（有真机时）
 
 - 在 1080p/2K 真机上检查帧率与首帧耗时（SwiftShader 模拟器不代表真机 GPU 性能；真机首帧应远快于 3 s）。

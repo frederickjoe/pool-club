@@ -382,8 +382,11 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         val practice = m.isPractice()
         if (!practice) {
             val potted = m.lastPotted.count { it in 1..15 }
-            career = career.withShot(potted, m.lastShotFoul)
-            store.saveCareer(career)
+            val updated = career.withShot(potted, m.lastShotFoul, m.lastShotShooter)
+            if (updated != career) {
+                career = updated
+                store.saveCareer(career)
+            }
         }
         if (m.phase == Phase.GAME_OVER && m.winner != null) {
             if (!practice && careerRecordedFor != matchSerial) {
