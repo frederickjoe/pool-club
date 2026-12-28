@@ -220,8 +220,7 @@ class PoolRenderer(
     private lateinit var vignetteProg: GlProgram
 
     private lateinit var sphere: GlMesh
-    private lateinit var torus: GlMesh
-    private lateinit var torusBrass: GlMesh
+    private lateinit var pocketHoles: GlMesh
     private lateinit var plane: GlMesh
     private lateinit var disc: GlMesh
     private lateinit var cushions: GlMesh
@@ -254,6 +253,7 @@ class PoolRenderer(
     private var texShadowTable = 0
     private var texShadowBall = 0
     private var texShadowFloor = 0
+    private var texPocketInner = 0
     private val ballTex = IntArray(16)
 
     private var dynVao = 0
@@ -304,8 +304,7 @@ class PoolRenderer(
         vignetteProg = GlProgram.compile(VIGNETTE_VERTEX, VIGNETTE_FRAGMENT, "vignette", emptyList())
 
         sphere = uploadMesh(PoolMeshes.sphere(64, 44))
-        torus = uploadMesh(PoolMeshes.torus(POOL_TORUS_MAJOR, POOL_TORUS_TUBE, 44, 14))
-        torusBrass = uploadMesh(PoolMeshes.torus(POOL_BRASS_MAJOR, POOL_BRASS_TUBE, 44, 10))
+        pocketHoles = uploadMesh(PoolMeshes.pocketHolesMesh(expand = 1f, y = 0.0611f))
         plane = uploadMesh(PoolMeshes.plane(1f, 1f))
         disc = uploadMesh(PoolMeshes.disc())
         cushions = uploadMesh(PoolMeshes.cushions())
@@ -349,6 +348,7 @@ class PoolRenderer(
         texFelt = PoolTextures.upload(PoolTextures.feltBitmap(typeface), false, false)
         texShadowBall = PoolTextures.upload(PoolTextures.shadowBitmap(128, 0.90f, 0.75f), false, false, mipmaps = false)
         texShadowFloor = PoolTextures.upload(PoolTextures.shadowBitmap(256, 0.76f, 1.30f), false, false, mipmaps = false)
+        texPocketInner = PoolTextures.upload(PoolTextures.pocketInteriorBitmap(), true, true)
         for (i in 0 until 16) {
             ballTex[i] = PoolTextures.upload(PoolTextures.ballBitmap(i, typeface), true, false)
         }
@@ -635,10 +635,11 @@ class PoolRenderer(
         )
         drawMesh(cubeChalk, chalkModel, tintR = 0.10f, tintG = 0.33f, tintB = 0.76f,
             spec = 0.16f, shininess = 12f, env = 0.10f, coat = 0.05f)
-        drawMesh(cushions, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.84f, tintG = 0.94f, tintB = 0.87f,
-            spec = 0.06f, shininess = 12f, env = 0.035f,
-            normalTex = texFeltN, bump = 0.28f, nrmScaleU = 4f, nrmScaleV = 4f,
-            sheen = 0.24f, sheenPower = 3.0f, sheenR = 0.14f, sheenG = 0.29f, sheenB = 0.21f)
+        // 库边与台呢使用同一套绒布材质参数：同色绒布贴图 + 同密度织纹法线 + 同强度掠射绒光
+        drawMesh(cushions, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
+            spec = 0.032f, shininess = 10f, env = 0.025f,
+            normalTex = texFeltN, bump = 0.42f, nrmScaleU = 8f, nrmScaleV = 8f,
+            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)
     }
 
     /**
@@ -725,27 +726,11 @@ class PoolRenderer(
     }
 
     private fun drawPocketsAndSights() {
-        val holeR = PoolSpec.HOLE_R.toFloat()
-        for (p in PoolSpec.pockets) {
-            val px = p.x.toFloat(); val pz = p.z.toFloat()
-            // 暗铜色袋口底座法兰
-            val flangeModel = mul(t(px, 0.0606f, pz), s(0.091f, 1f, 0.091f))
-            drawMesh(disc, flangeModel, tintR = 0.34f, tintG = 0.25f, tintB = 0.14f,
-                spec = 1.0f, shininess = 34f, env = 1.0f, metal = 0.86f, coat = 0.35f)
-            // 纯黑袋洞
-            val coverModel = mul(t(px, 0.0613f, pz), s(holeR * 0.985f, 1f, holeR * 0.985f))
-            drawMesh(disc, coverModel, tintR = 0.002f, tintG = 0.003f, tintB = 0.004f, spec = 0f, shininess = 8f)
-            // 深色皮革/橡胶袋口圈
-            val ringModel = t(px, 0.0648f, pz)
-            drawMesh(torus, ringModel, tex = texLeather, useTex = true,
-                tintR = 0.95f, tintG = 0.90f, tintB = 0.86f,
-                spec = 0.62f, shininess = 28f, env = 0.58f, coat = 0.30f,
-                rimR = 0.50f, rimG = 0.36f, rimB = 0.22f, rim = 0.05f)
-            // 内圈细黄铜镶边
-            val brassModel = t(px, 0.0628f, pz)
-            drawMesh(torusBrass, brassModel, tintR = 0.98f, tintG = 0.76f, tintB = 0.36f,
-                spec = 1.3f, shininess = 52f, env = 1.2f, metal = 0.92f, coat = 0.4f)
-        }
+        // 异形袋口内部：极暗的袋兜底色 + 很淡的菱形网篮暗纹，避免纯黑贴纸感；
+        // 木框/台呢网格不被切割，洞口周围木纹和绒布保持完整，仅库边斜切角露出袋口形状。
+        drawMesh(pocketHoles, GlMath.identity(), tex = texPocketInner, useTex = true,
+            tintR = 0.95f, tintG = 0.88f, tintB = 0.80f,
+            spec = 0.08f, shininess = 16f, env = 0.06f)
         // 木框上的珍珠贝菱形瞄点
         val rot45 = GlMath.rotationY((45.0 * Math.PI / 180.0).toFloat())
         val diamondY = PoolSpec.RAIL_TOP.toFloat() + 0.0004f
@@ -1350,10 +1335,6 @@ class PoolRenderer(
     private fun lerp(a: Float, b: Float, k: Float): Float = a + (b - a) * k
 
     companion object {
-        private const val POOL_TORUS_TUBE = 0.0105f
-        private const val POOL_TORUS_MAJOR = PoolSpec.HOLE_R.toFloat() + POOL_TORUS_TUBE
-        private const val POOL_BRASS_TUBE = 0.0026f
-        private const val POOL_BRASS_MAJOR = PoolSpec.HOLE_R.toFloat() + 0.0024f
         private const val CUE_LENGTH = 1.42f
         private const val SINK_MS = 430f
         private const val CUE_CONTACT_SECONDS = 0.07f

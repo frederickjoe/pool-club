@@ -470,7 +470,10 @@ object PoolTextures {
         return bmp
     }
 
-    /** 库边用可平铺深绿绒布。 */
+    /**
+     * 库边用可平铺绒布：与台呢采用同一套深祖母绿底色（13.5/88/59）、细密经纬织纹、
+     * 低频绒面起伏和随机短绒纤维，使库边与台呢在近看/光照下呈现同一种绒布材质。
+     */
     fun clothBitmap(): Bitmap {
         val w = 512
         val h = 512
@@ -478,20 +481,50 @@ object PoolTextures {
         val pixels = IntArray(w * h)
         val twoPi = 2.0 * PI
         for (y in 0 until h) {
+            val yf = y.toDouble() / h
             for (x in 0 until w) {
-                val weave = (sin(twoPi * x / 4.0) * sin(twoPi * y / 4.0) * 1.4 +
-                    sin(twoPi * (x + y) / 10.0) * 0.9).toFloat()
-                val noise = (rnd.nextFloat() - 0.5f) * 4.5f
+                val xf = x.toDouble() / w
+                // 可平铺周期织纹：密度与台呢贴图一致（4px 经纬 + 斜向绒线）
+                val weave = (sin(twoPi * x / 4.0) * sin(twoPi * y / 4.0) * 2.1 +
+                    sin(twoPi * 44.0 * (xf + yf)) * 1.3 +
+                    sin(twoPi * 30.0 * (xf - yf)) * 1.0).toFloat()
+                val broad = (sin(twoPi * 2.0 * xf + 0.4) * sin(twoPi * 2.0 * yf) * 3.0 +
+                    sin(twoPi * (1.0 * xf - 2.0 * yf) + 1.1) * 1.8).toFloat()
+                val fiber = (rnd.nextFloat() - 0.5f) * 7.5f
                 pixels[y * w + x] = argb(
                     255,
-                    (12f + noise * 0.4f + weave * 0.4f).toInt(),
-                    (88f + noise + weave).toInt(),
-                    (59f + noise * 0.8f + weave * 0.6f).toInt(),
+                    (13.5f + broad * 0.5f + fiber * 0.35f + weave * 0.55f + 1f).toInt(),
+                    (88f + broad + fiber + weave * 0.7f + 2f).toInt(),
+                    (59f + broad * 0.8f + fiber * 0.8f + weave * 0.5f + 1.5f).toInt(),
                 )
             }
         }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, w, 0, 0, w, h)
+        val c = Canvas(bmp)
+        // 与台呢一致的细短绒毛纤维（四方向绘制保证平铺无缝）
+        val fiberRnd = java.util.Random(9917L)
+        val lightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 0.85f; strokeCap = Paint.Cap.ROUND }
+        val darkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 0.85f; strokeCap = Paint.Cap.ROUND }
+        for (i in 0 until 1800) {
+            val fx = fiberRnd.nextFloat() * w
+            val fy = fiberRnd.nextFloat() * h
+            val ang = fiberRnd.nextFloat() * 6.2831855f
+            val len = 2.2f + fiberRnd.nextFloat() * 4.2f
+            val dx = kotlin.math.cos(ang) * len
+            val dy = kotlin.math.sin(ang) * len
+            val light = fiberRnd.nextBoolean()
+            val paint = if (light) lightPaint else darkPaint
+            paint.color = if (light) argb(4 + fiberRnd.nextInt(8), 185, 232, 208)
+            else argb(4 + fiberRnd.nextInt(8), 3, 28, 18)
+            for (ox in intArrayOf(-w, 0, w)) {
+                for (oy in intArrayOf(-h, 0, h)) {
+                    val x0 = fx + ox; val y0 = fy + oy
+                    if (x0 + len < 0 || x0 - len > w || y0 + len < 0 || y0 - len > h) continue
+                    c.drawLine(x0, y0, x0 + dx, y0 + dy, paint)
+                }
+            }
+        }
         return bmp
     }
 
@@ -1041,6 +1074,49 @@ object PoolTextures {
             }
         }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
+        return bmp
+    }
+
+    /** 袋兜内部纹理：深色皮革/金属网篮的菱形编织暗纹，给黑色袋口一点深度与细节。 */
+    fun pocketInteriorBitmap(): Bitmap {
+        val w = 256
+        val h = 256
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(argb(255, 14, 11, 9))
+        // 很淡的菱形网篮暗纹（深色袋兜内壁的质感，不能太抢眼像音箱网罩）
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeWidth = 1.3f
+            color = argb(42, 62, 52, 43)
+        }
+        val gap = 18
+        for (k in -h until w + h step gap) {
+            c.drawLine(k.toFloat(), 0f, k + h.toFloat(), h.toFloat(), linePaint)
+            c.drawLine(k.toFloat(), 0f, k - h.toFloat(), h.toFloat(), linePaint)
+        }
+        // 交点小亮点
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(48, 86, 72, 56) }
+        for (y in 0 until h step gap) {
+            for (x in 0 until w step gap) {
+                c.drawCircle(x + gap * 0.5f, y.toFloat(), 1.3f, dotPaint)
+            }
+        }
+        // 四周压暗，形成袋内阴影
+        val rnd = java.util.Random(7731L)
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        val cx = w * 0.5f; val cy = h * 0.5f
+        for (y in 0 until h) for (x in 0 until w) {
+            val dx = (x - cx) / cx; val dy = (y - cy) / cy
+            val d = sqrt((dx * dx + dy * dy).toDouble()).toFloat().coerceIn(0f, 1f)
+            val k = (0.25f + 0.50f * (1f - d * d)) * (0.86f + rnd.nextFloat() * 0.28f)
+            val px = pixels[y * w + x]
+            val r = (((px shr 16 and 0xFF) * k).toInt()).coerceIn(0, 255)
+            val g = (((px shr 8 and 0xFF) * k).toInt()).coerceIn(0, 255)
+            val b = (((px and 0xFF) * k).toInt()).coerceIn(0, 255)
+            pixels[y * w + x] = argb(255, r, g, b)
+        }
         bmp.setPixels(pixels, 0, w, 0, 0, w, h)
         return bmp
     }
