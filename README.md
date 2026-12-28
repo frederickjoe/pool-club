@@ -106,4 +106,4 @@ $BUILD_TOOLS/apksigner verify --verbose PoolBall-1.0.apk | head -3
 
 ## 许可
 
-Apache License 2.0，见 [LICENSE](LICENSE)。
+MIT License，见 [LICENSE](LICENSE)。
