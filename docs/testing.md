@@ -175,6 +175,12 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - **落袋物理与判定**：`capturePockets` 进入袋口后不再立即 `pocketed`，而是置 `falling=true` 保留水平速度；新增 `BallState.y/vy/falling` 与 `advanceFalling` 按重力、收窄杯壁、袋壁反弹积分，球整体低于台面（`y <= -BALL_R`）才写入 `pocketed/pottedOrder`；`allStopped()` 将下落中视为运动中，规则等球真正沉入后结算。GL 侧 `sink` 改为同一套重力/杯壁碰撞的渲染物理，球沉到袋底网格以下（y<-0.092）后停止绘制，不再停留在袋底可见。
 - **测试更新**：`PoolPhysicsTest.pocketCaptureRemovesBallAndRecordsCueScratch` 改为断言“进袋第一步先 `falling` 不判落袋、`pottedOrder` 为空，继续运行后才 `pocketed` 并记录事件”；全量 55 个单测保持全绿。真机录屏核对母球进角袋后先落入袋内再触发自由球提示。
 
+## 4.13 黑胡桃木纹收敛（2026-12-28）
+
+- 反馈“桌边纹理太夸张，要黑胡桃木效果”：`woodBitmap()` 色板改为深咖啡黑胡桃（dark 24/16/13、mid 41/28/22、light 61/41/31），纹理弯曲幅度由 26/11/5/3px 降到 8/3.5/1.8/1px，明暗反差压低到 70%，细丝理/棕眼收敛；`woodNormalBitmap()` 同步降低高度与增益（0.055·g + 0.26·fine，k=0.90），避免大波浪和强浮雕。
+- 渲染端顶轨/裙板/桌腿/底板的落球/清漆参数下调（顶轨 bump .84→.42、spec .92→.68、coat .70→.48；桌腿/裙板同步降低），保持缎面黑胡桃质感而不是夸张亮纹。
+- 真机（PKX110）截图核对：桌边呈深色黑胡桃、木纹细直低对比、洞口与台呢不变，`logcat` 无 GL/着色器错误；55 个单测全绿。
+
 ## 5. 真机补充建议（有真机时）
 
 - 在 1080p/2K 真机上检查帧率与首帧耗时（SwiftShader 模拟器不代表真机 GPU 性能；真机首帧应远快于 3 s）。

@@ -530,8 +530,8 @@ object PoolTextures {
     }
 
     /**
-     * 深色胡桃木/玫瑰木（可平铺）：长条流动木纹 + 细纹 + 棕眼，低对比高质感。
-     * 纹理方向沿 U；用于木框、裙板、桌腿。
+     * 黑胡桃木（可平铺）：深巧克力/咖啡色底、低对比细直纹 + 轻微山形纹 + 细棕眼；
+     * 避免夸张的大波浪与亮色带，呈现沉稳的黑胡桃木质。纹理方向沿 U；用于木框、裙板、桌腿。
      */
     fun woodBitmap(): Bitmap {
         val w = 1024
@@ -541,34 +541,35 @@ object PoolTextures {
         val twoPi = 2.0 * PI
         val profile = grainProfile(h, 9001L)
         val fineProfile = grainProfile(h, 9002L)
-        val dark = intArrayOf(44, 26, 18)
-        val mid = intArrayOf(72, 42, 28)
-        val light = intArrayOf(102, 63, 40)
+        // 黑胡桃色板：深咖啡底、暗褐中调、克制的暖棕高光
+        val dark = intArrayOf(24, 16, 13)
+        val mid = intArrayOf(41, 28, 22)
+        val light = intArrayOf(61, 41, 31)
 
-        // 弯曲量只与列 x 有关：预先按列算好，避免每个像素重复三角函数
+        // 很缓的纹理弯曲，保持长直丝理而不是夸张大波浪
         val warpCols = FloatArray(w) { x ->
             val u = x.toDouble() / w
-            (26.0 * sin(twoPi * (u + 0.18 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
-                11.0 * sin(twoPi * (2.0 * u) + 1.1) +
-                5.0 * sin(twoPi * (3.0 * u) + 0.3) +
-                3.0 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
+            (8.0 * sin(twoPi * (u + 0.10 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
+                3.5 * sin(twoPi * (2.0 * u) + 1.1) +
+                1.8 * sin(twoPi * (3.0 * u) + 0.3) +
+                1.0 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
         }
         for (y in 0 until h) {
             for (x in 0 until w) {
                 val warp = warpCols[x]
                 val g = sampleWrappedWarp(profile, y.toFloat(), warp)
-                // 色带：暗→中→亮，用平滑 S 曲线增强条理
                 val t = ((g + 1f) * 0.5f).coerceIn(0f, 1f)
-                val tt = t * t * (3f - 2f * t)
+                // 压低明暗反差，让黑胡桃整体更深沉
+                val tt = (0.5f + (t - 0.5f) * 0.70f).coerceIn(0f, 1f)
                 val base = if (tt < 0.52f) mix3(dark, mid, tt / 0.52f) else mix3(mid, light, (tt - 0.52f) / 0.48f)
 
-                // 细木纹（高频）叠加：让木面更有实木的丝理感
-                val fine = sampleWrappedWarp(fineProfile, y.toFloat() * 3.0f + 17f, warp * 3.0f + 5f)
-                val fineK = 0.93f + 0.07f * fine
-                // 局部深色矿物线/棕眼
-                val line = sampleWrappedWarp(profile, y.toFloat(), warp * 1.35f + 7f)
-                val poreK = (if (line < -0.55f) 0.72f else 1.0f) * fineK
-                val noise = (rnd.nextFloat() - 0.5f) * 4.5f
+                // 细直丝理
+                val fine = sampleWrappedWarp(fineProfile, y.toFloat() * 3.0f + 17f, warp * 2.2f + 5f)
+                val fineK = 0.955f + 0.045f * fine
+                // 轻微的深色棕眼/矿物线
+                val line = sampleWrappedWarp(profile, y.toFloat(), warp * 1.1f + 7f)
+                val poreK = (if (line < -0.62f) 0.84f else 1.0f) * fineK
+                val noise = (rnd.nextFloat() - 0.5f) * 2.4f
                 val r = ((base shr 16 and 0xFF) * poreK + noise).toInt()
                 val gg = ((base shr 8 and 0xFF) * poreK + noise * 0.72f).toInt()
                 val b = ((base and 0xFF) * poreK + noise * 0.5f).toInt()
@@ -895,10 +896,10 @@ object PoolTextures {
         val fineProfile = grainProfile(n, 9002L)
         val warpCols = FloatArray(n) { x ->
             val u = x.toDouble() / n
-            (26.0 * sin(twoPi * (u + 0.18 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
-                11.0 * sin(twoPi * (2.0 * u) + 1.1) +
-                5.0 * sin(twoPi * (3.0 * u) + 0.3) +
-                3.0 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
+            (8.0 * sin(twoPi * (u + 0.10 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
+                3.5 * sin(twoPi * (2.0 * u) + 1.1) +
+                1.8 * sin(twoPi * (3.0 * u) + 0.3) +
+                1.0 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
         }
         val height = FloatArray(n * n)
         val gloss = FloatArray(n * n)
@@ -907,19 +908,18 @@ object PoolTextures {
             for (x in 0 until n) {
                 val warp = warpCols[x]
                 val g = sampleWrappedWarp(profile, yf, warp)
-                val fine = sampleWrappedWarp(fineProfile, yf * 2f + 17f, warp * 1.3f + 5f)
-                val line = sampleWrappedWarp(profile, yf, warp * 1.5f + 7f)
-                // 连续浅槽代替硬阈值：避免高度场出现 1px 断崖导致法线贴图出现斑马纹
-                val pore = maxOf(0f, -(line + 0.45f)) * 0.30f
-                // 低调的微浮雕：大色带只负责颜色，高度主要由细丝理与导管浅槽贡献
-                val h = 0.16f * g + 0.46f * fine - pore
+                val fine = sampleWrappedWarp(fineProfile, yf * 2f + 17f, warp * 1.25f + 5f)
+                val line = sampleWrappedWarp(profile, yf, warp * 1.2f + 7f)
+                // 连续浅槽代替硬阈值，黑胡桃只保留很轻的细丝/棕眼微浮雕
+                val pore = maxOf(0f, -(line + 0.52f)) * 0.20f
+                val h = 0.055f * g + 0.26f * fine - pore
                 height[y * n + x] = h
-                val gl = 0.74f + 0.22f * ((g + 1f) * 0.5f) + 0.10f * ((fine + 1f) * 0.5f)
-                gloss[y * n + x] = gl.coerceIn(0.60f, 1.0f)
+                val gl = 0.78f + 0.15f * ((g + 1f) * 0.5f) + 0.07f * ((fine + 1f) * 0.5f)
+                gloss[y * n + x] = gl.coerceIn(0.66f, 1.0f)
             }
         }
         val pixels = IntArray(n * n)
-        val k = 1.35f
+        val k = 0.90f
         for (y in 0 until n) {
             val up = ((y - 1 + n) % n) * n
             val dn = ((y + 1) % n) * n
