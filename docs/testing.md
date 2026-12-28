@@ -169,6 +169,12 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - **参考图与迭代**：参考 Pexels/Wikimedia 真实台球桌袋口照片；中途尝试的圆环、贴片、discard 后露壳/空心切角均已按反馈移除/修复（库边不使用背面剔除，避免端面消失成空心）。
 - 真机（PKX110）实测：口袋切口为圆角半圆、木纹连续、内壁木纹与网篮纹可见，库边圆角与切角过渡自然，`logcat` 无 GL/着色器错误；55 个单测全绿。
 
+## 4.12 洞口亮度/暗角修正 + 落袋物理与延迟判定（2026-12-28）
+
+- **洞口外发黑**：降低 `feltBitmap` 中烘焙的袋口暗晕（由 0.60/0.175m 弱化为 0.88/0.12m），并让口袋内壁顶环略微伸入台面下、提高木纹倒角/内壁/袋底的最低可见度，去除洞口外一圈发黑；随后按要求把洞内材质亮度从上一版回调（木壁/内壁/袋底 tint 与 emissive 均下调约 20%~30%），保留网篮纹路但不过亮。
+- **落袋物理与判定**：`capturePockets` 进入袋口后不再立即 `pocketed`，而是置 `falling=true` 保留水平速度；新增 `BallState.y/vy/falling` 与 `advanceFalling` 按重力、收窄杯壁、袋壁反弹积分，球整体低于台面（`y <= -BALL_R`）才写入 `pocketed/pottedOrder`；`allStopped()` 将下落中视为运动中，规则等球真正沉入后结算。GL 侧 `sink` 改为同一套重力/杯壁/袋底反弹的渲染物理，停稳后留在袋底。
+- **测试更新**：`PoolPhysicsTest.pocketCaptureRemovesBallAndRecordsCueScratch` 改为断言“进袋第一步先 `falling` 不判落袋、`pottedOrder` 为空，继续运行后才 `pocketed` 并记录事件”；全量 55 个单测保持全绿。真机录屏核对母球进角袋后先落入袋内再触发自由球提示。
+
 ## 5. 真机补充建议（有真机时）
 
 - 在 1080p/2K 真机上检查帧率与首帧耗时（SwiftShader 模拟器不代表真机 GPU 性能；真机首帧应远快于 3 s）。

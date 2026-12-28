@@ -686,7 +686,7 @@ object PoolMeshes {
         val bottomY = -0.056f
         val bevelR = 0.0058f
         val ringT = floatArrayOf(0f, 0.28f, 0.65f, 1f)
-        val ringScale = floatArrayOf(1.0f, 0.975f, 0.82f, 0.58f)
+        val ringScale = floatArrayOf(1.012f, 0.975f, 0.82f, 0.58f)
         for (shape in pocketShapesWorld()) {
             val n = shape.points.size
             val cx = shape.centerX; val cz = shape.centerZ
@@ -712,7 +712,10 @@ object PoolMeshes {
             fun wp(i: Int, ring: Int): FloatArray {
                 val (ox, oz) = pts[i]
                 if (ring == 0) {
-                    return floatArrayOf(ox, (if (isWoodPt[i]) PoolSpec.RAIL_TOP.toFloat() else 0f) - depthAt(i), oz)
+                    val s0 = ringScale[0]
+                    val sx = cx + (ox - cx) * s0
+                    val sz = cz + (oz - cz) * s0
+                    return floatArrayOf(sx, (if (isWoodPt[i]) PoolSpec.RAIL_TOP.toFloat() else 0f) - depthAt(i), sz)
                 }
                 val s = ringScale[ring]
                 val x = cx + (ox - cx) * s

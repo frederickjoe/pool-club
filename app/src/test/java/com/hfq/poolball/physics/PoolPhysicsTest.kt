@@ -191,7 +191,13 @@ class PoolPhysicsTest {
         w.put(0, p.x, p.z - 0.045)
         w.balls[0].vz = 0.8
         w.step(PoolSpec.FIXED_DT)
-        assertTrue("母球进入袋口捕获区应落袋", w.balls[0].pocketed)
+        // 球刚越过袋口先进入袋内下落阶段，完全沉到洞口以下才判定落袋
+        assertTrue("进入袋口应先开始下落", w.balls[0].falling)
+        assertFalse("尚未沉到洞口以下不应判定落袋", w.balls[0].pocketed)
+        assertTrue("尚未判定落袋时不应记入落袋事件", w.events.pottedOrder.isEmpty())
+        w.run(0.30)
+        assertTrue("完全沉到洞口以下后应判定落袋", w.balls[0].pocketed)
+        assertFalse(w.balls[0].falling)
         assertEquals(4, w.balls[0].pocketIndex)
         assertEquals(listOf(0), w.events.pottedOrder)
         assertTrue(w.events.cuePotted)

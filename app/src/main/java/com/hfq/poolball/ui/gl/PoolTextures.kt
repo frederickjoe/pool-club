@@ -139,8 +139,9 @@ object PoolTextures {
                 var pocketAO = 1f
                 for (p in pockets) {
                     val d = sqrt((xMeters - p.x).toFloat().pow(2) + (zMeters - p.z).toFloat().pow(2))
-                    val f = smoothstep(0.050f, 0.175f, d)
-                    pocketAO = minOf(pocketAO, 0.60f + 0.40f * f)
+                    // 很轻的袋口环境暗角，避免洞口外出现一圈发黑的大晕环
+                    val f = smoothstep(0.040f, 0.120f, d)
+                    pocketAO = minOf(pocketAO, 0.88f + 0.12f * f)
                 }
                 shade *= pocketAO
                 val r = (13.5f * shade + broad * 0.5f + fiber * 0.35f + weave * 0.55f + 1f).toInt()

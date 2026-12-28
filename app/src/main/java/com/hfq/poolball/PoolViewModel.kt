@@ -514,6 +514,10 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
                 x = b.x.toFloat(), z = b.z.toFloat(),
                 qw = b.qw.toFloat(), qx = b.qx.toFloat(), qy = b.qy.toFloat(), qz = b.qz.toFloat(),
                 pocketed = b.pocketed, pocketIndex = b.pocketIndex,
+                // 下落开始瞬间需要保留入袋速度：falling 时用 pocketVx/Vz，pocketed 后仍可取入袋速度
+                vx = (if (b.pocketed) b.pocketVx else b.vx).toFloat(),
+                vz = (if (b.pocketed) b.pocketVz else b.vz).toFloat(),
+                falling = b.falling,
             )
         }
         val cue = m.world.cue()

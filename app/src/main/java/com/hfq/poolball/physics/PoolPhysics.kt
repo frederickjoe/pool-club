@@ -118,6 +118,13 @@ data class BallState(
     var qz: Double = 0.0,
     var pocketed: Boolean = false,
     var pocketIndex: Int = -1,
+    /** 落袋瞬间的入袋水平速度（供渲染的袋内下落物理动画使用）。 */
+    var pocketVx: Double = 0.0,
+    var pocketVz: Double = 0.0,
+    /** 球已越过袋口、正在袋内下落但尚未完全低于台面（尚未判定落袋）。 */
+    var falling: Boolean = false,
+    var y: Double = PoolSpec.BALL_R,
+    var vy: Double = 0.0,
 ) {
     val speed: Double get() = hypot(vx, vz)
 
@@ -129,7 +136,7 @@ data class BallState(
     fun isActive(): Boolean = !pocketed
 
     fun isMoving(): Boolean =
-        !pocketed && (vx != 0.0 || vz != 0.0 || wx != 0.0 || wy != 0.0 || wz != 0.0)
+        falling || (!pocketed && (vx != 0.0 || vz != 0.0 || wx != 0.0 || wy != 0.0 || wz != 0.0))
 
     fun stop() {
         vx = 0.0; vz = 0.0; wx = 0.0; wy = 0.0; wz = 0.0
@@ -194,6 +201,8 @@ class PoolWorld {
         for (b in balls) {
             b.x = 0.0; b.z = 0.0; b.stop(); b.qw = 1.0; b.qx = 0.0; b.qy = 0.0; b.qz = 0.0
             b.pocketed = false; b.pocketIndex = -1
+            b.falling = false; b.y = PoolSpec.BALL_R; b.vy = 0.0
+            b.pocketVx = 0.0; b.pocketVz = 0.0
         }
         balls[0].x = PoolSpec.HEAD_X
         balls[0].z = 0.0
@@ -287,18 +296,31 @@ class PoolWorld {
     fun allStopped(): Boolean = balls.none { it.isMoving() }
 
     fun stopAll() {
-        for (b in balls) b.stop()
+        for (b in balls) {
+            if (b.falling && !b.pocketed) {
+                b.falling = false
+                b.pocketed = true
+                b.pocketIndex = b.pocketIndex.coerceAtLeast(0)
+                b.y = -PoolSpec.BALL_R
+            }
+            b.stop()
+        }
     }
 
     /** 把一个子步 dt 的物理积分推进到底。 */
     fun step(dt: Double) {
+        // 袋口上方/袋兜内正在下落的球：按重力自由下落，完全沉到台面以下才判定落袋
+        for (b in balls) {
+            if (b.falling && !b.pocketed) advanceFalling(b, dt)
+        }
+
         val active = ArrayList<BallState>(16)
-        for (b in balls) if (!b.pocketed) active.add(b)
+        for (b in balls) if (!b.pocketed && !b.falling) active.add(b)
 
         // 1) 单球台面接触：滑动摩擦 / 滚动阻力 / 自转衰减 / 姿态积分
         for (b in active) integrateOnCloth(b, dt)
 
-        // 2) 落袋（先于库边与球间碰撞，袋口内不再反弹）
+        // 2) 进入袋口：开始袋内下落（不立即判定落袋，等球体沉到洞口以下再记账）
         capturePockets(active)
 
         // 3) 球-球碰撞
@@ -306,13 +328,62 @@ class PoolWorld {
 
         // 4) 库边碰撞
         for (b in active) {
-            if (b.pocketed) continue
+            if (b.pocketed || b.falling) continue
             resolveCushions(b)
         }
 
         // 5) 姿态积分（角速度在本步被碰撞改变后一起积分，保证滚动可见且无漂移）
         for (b in active) {
-            if (!b.pocketed) integrateOrientation(b, dt)
+            if (!b.pocketed && !b.falling) integrateOrientation(b, dt)
+        }
+    }
+
+    /**
+     * 球在袋兜内下落：重力 + 水平速度 + 袋壁收缩约束；
+     * 当球整体沉到台面（y <= -BALL_R）以下时才真正标记 pocketed 并记入 pottedOrder。
+     */
+    private fun advanceFalling(b: BallState, dt: Double) {
+        if (b.pocketIndex !in PoolSpec.pockets.indices) {
+            b.falling = false
+            return
+        }
+        val p = PoolSpec.pockets[b.pocketIndex]
+        val r = PoolSpec.BALL_R
+        b.vy -= PoolSpec.G * dt
+        val drag = 1.0 - 0.35 * dt
+        b.vx *= drag; b.vz *= drag
+        b.x += b.vx * dt
+        b.z += b.vz * dt
+        b.y += b.vy * dt
+
+        // 袋壁近似为随深度收窄的圆杯，防止球从洞口横飞出去
+        val dropDepth = r - b.y
+        val fallT = (dropDepth / (r + r)).coerceIn(0.0, 1.0)
+        val wallR = p.captureRadius * (1.0 - 0.38 * fallT)
+        val dx = b.x - p.x; val dz = b.z - p.z
+        val dist = hypot(dx, dz)
+        if (dist > wallR && dist > 1e-6) {
+            val nx = dx / dist; val nz = dz / dist
+            b.x = p.x + nx * wallR; b.z = p.z + nz * wallR
+            val vn = b.vx * nx + b.vz * nz
+            if (vn > 0.0) {
+                b.vx -= (1.0 + 0.36) * vn * nx
+                b.vz -= (1.0 + 0.36) * vn * nz
+            }
+            b.vx *= 0.84; b.vz *= 0.84
+        }
+
+        if (b.y <= -r) {
+            // 球已完全沉到洞口/台面以下，正式判定落袋
+            b.pocketVx = b.vx
+            b.pocketVz = b.vz
+            b.falling = false
+            b.pocketed = true
+            b.vy = 0.0
+            b.stop()
+            b.y = -r
+            events.pottedOrder.add(b.id)
+            if (collectSounds) sounds.add(PhysicsSound(SoundKind.POCKET, 0.85))
         }
     }
 
@@ -386,15 +457,19 @@ class PoolWorld {
         for (p in PoolSpec.pockets) {
             val rr = p.captureRadius * p.captureRadius
             for (b in active) {
-                if (b.pocketed) continue
+                if (b.pocketed || b.falling) continue
                 val dx = b.x - p.x
                 val dz = b.z - p.z
                 if (dx * dx + dz * dz <= rr) {
-                    b.pocketed = true
+                    // 球刚越过袋口：进入袋内物理下落阶段，此时尚不判定落袋
+                    b.falling = true
                     b.pocketIndex = p.index
-                    b.stop()
-                    events.pottedOrder.add(b.id)
-                    if (collectSounds) sounds.add(PhysicsSound(SoundKind.POCKET, 0.85))
+                    b.pocketVx = b.vx
+                    b.pocketVz = b.vz
+                    b.y = PoolSpec.BALL_R
+                    b.vy = -0.05
+                    // 保留水平速度继续滚入袋兜；停止台面旋转积分
+                    b.wx = 0.0; b.wy = 0.0; b.wz = 0.0
                 }
             }
         }
@@ -405,10 +480,10 @@ class PoolWorld {
         val d2 = d * d
         for (i in 0 until active.size) {
             val a = active[i]
-            if (a.pocketed) continue
+            if (a.pocketed || a.falling) continue
             for (j in i + 1 until active.size) {
                 val b = active[j]
-                if (b.pocketed) continue
+                if (b.pocketed || b.falling) continue
                 var nx = b.x - a.x
                 var nz = b.z - a.z
                 var dist2 = nx * nx + nz * nz
@@ -602,6 +677,8 @@ class PoolWorld {
             d.wx = s.wx; d.wy = s.wy; d.wz = s.wz
             d.qw = s.qw; d.qx = s.qx; d.qy = s.qy; d.qz = s.qz
             d.pocketed = s.pocketed; d.pocketIndex = s.pocketIndex
+            d.pocketVx = s.pocketVx; d.pocketVz = s.pocketVz
+            d.falling = s.falling; d.y = s.y; d.vy = s.vy
         }
         w.drainSounds()
         return w
@@ -620,6 +697,7 @@ class PoolWorld {
         c.stop()
         c.pocketed = true
         c.pocketIndex = -1
+        c.falling = false; c.y = PoolSpec.BALL_R; c.vy = 0.0
     }
 
     /** 把母球放回台面指定位置。 */
@@ -629,6 +707,7 @@ class PoolWorld {
         c.x = x; c.z = z
         c.pocketed = false
         c.pocketIndex = -1
+        c.falling = false; c.y = PoolSpec.BALL_R; c.vy = 0.0
     }
 
     /** 将某颗球放回台面（如开球时 8 号落袋后重摆）。 */
@@ -638,6 +717,7 @@ class PoolWorld {
         b.x = x; b.z = z
         b.pocketed = false
         b.pocketIndex = -1
+        b.falling = false; b.y = PoolSpec.BALL_R; b.vy = 0.0
     }
 
     /**

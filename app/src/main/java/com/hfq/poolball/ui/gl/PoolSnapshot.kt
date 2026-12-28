@@ -12,6 +12,11 @@ data class BallSnap(
     val qz: Float,
     val pocketed: Boolean,
     val pocketIndex: Int,
+    /** 当前/入袋瞬间的水平速度（m/s），供袋内下落物理动画使用。 */
+    val vx: Float = 0f,
+    val vz: Float = 0f,
+    /** 已越过袋口、正在袋内下落（尚未判定落袋）。 */
+    val falling: Boolean = false,
 )
 
 /** 自由球预览：半透明母球 + 合法性光环。 */

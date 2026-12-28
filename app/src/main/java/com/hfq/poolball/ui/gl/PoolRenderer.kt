@@ -264,10 +264,16 @@ class PoolRenderer(
     private var dynVbo = 0
     private var vignetteVao = 0
 
-    // 落袋下沉动画状态（GL 线程独占）
-    private val sinkStartNanos = LongArray(16) { -1L }
-    private val sinkFromX = FloatArray(16)
-    private val sinkFromZ = FloatArray(16)
+    // 袋内下落物理动画状态（GL 线程独占）：球落入袋兜后在重力、杯壁和袋底间反弹/滚动直至停稳
+    private val sinkActive = BooleanArray(16)
+    private val sinkSettled = BooleanArray(16)
+    private val sinkX = FloatArray(16)
+    private val sinkY = FloatArray(16)
+    private val sinkZ = FloatArray(16)
+    private val sinkVx = FloatArray(16)
+    private val sinkVy = FloatArray(16)
+    private val sinkVz = FloatArray(16)
+    private val sinkLastNanos = LongArray(16)
     private val sinkPocket = IntArray(16) { -1 }
     private val prevPocketed = BooleanArray(16)
     private var pocketStateInit = false
@@ -383,7 +389,7 @@ class PoolRenderer(
         lastShotSeq = -1
         pocketStateInit = false
         for (i in 0 until 16) {
-            sinkStartNanos[i] = -1L; sinkPocket[i] = -1
+            sinkActive[i] = false; sinkSettled[i] = false; sinkPocket[i] = -1
             prevPocketed[i] = false
         }
 
@@ -431,6 +437,7 @@ class PoolRenderer(
         frameCamPos = cam.eye
         if (snap != null) {
             updatePocketTransitions(snap, now)
+            updateSinkPhysics(now)
             updateShotAnim(snap, now)
         }
 
@@ -751,23 +758,23 @@ class PoolRenderer(
         // 真实开孔内的袋兜：木框位置的内壁用原木纹贴图，台呢侧内壁与袋底用深色网篮纹理。
         // 无任何皮革圆环/黄铜圈/黑色包边。
         drawMesh(pocketWoodBevel, GlMath.identity(), tex = texWood, useTex = true,
-            tintR = 0.98f, tintG = 0.87f, tintB = 0.76f,
-            spec = 0.42f, shininess = 22f, env = 0.34f, coat = 0.24f,
+            tintR = 0.98f, tintG = 0.88f, tintB = 0.77f,
+            spec = 0.40f, shininess = 22f, env = 0.32f, coat = 0.22f,
             normalTex = texWoodN, bump = 0.55f,
-            emissiveR = 0.045f, emissiveG = 0.032f, emissiveB = 0.022f)
+            emissiveR = 0.070f, emissiveG = 0.051f, emissiveB = 0.034f)
         drawMesh(pocketWoodWalls, GlMath.identity(), tex = texWood, useTex = true,
-            tintR = 0.96f, tintG = 0.84f, tintB = 0.72f,
+            tintR = 0.90f, tintG = 0.79f, tintB = 0.68f,
             spec = 0.34f, shininess = 20f, env = 0.30f, coat = 0.20f,
             normalTex = texWoodN, bump = 0.55f,
-            emissiveR = 0.075f, emissiveG = 0.052f, emissiveB = 0.034f)
+            emissiveR = 0.060f, emissiveG = 0.042f, emissiveB = 0.028f)
         drawMesh(pocketDarkWalls, GlMath.identity(), tex = texPocketInner, useTex = true,
-            tintR = 1.12f, tintG = 1.02f, tintB = 0.92f,
+            tintR = 0.92f, tintG = 0.85f, tintB = 0.77f,
             spec = 0.14f, shininess = 16f, env = 0.10f,
-            emissiveR = 0.055f, emissiveG = 0.042f, emissiveB = 0.032f)
+            emissiveR = 0.038f, emissiveG = 0.030f, emissiveB = 0.022f)
         drawMesh(pocketFloor, GlMath.identity(), tex = texPocketInner, useTex = true,
-            tintR = 1.18f, tintG = 1.08f, tintB = 0.96f,
+            tintR = 0.98f, tintG = 0.90f, tintB = 0.81f,
             spec = 0.18f, shininess = 18f, env = 0.14f,
-            emissiveR = 0.075f, emissiveG = 0.058f, emissiveB = 0.042f)
+            emissiveR = 0.048f, emissiveG = 0.038f, emissiveB = 0.028f)
         // 木框上的珍珠贝菱形瞄点
         val rot45 = GlMath.rotationY((45.0 * Math.PI / 180.0).toFloat())
         val diamondY = PoolSpec.RAIL_TOP.toFloat() + 0.0004f
@@ -858,7 +865,7 @@ class PoolRenderer(
         val r = PoolSpec.BALL_R.toFloat()
         // 先画活动球；根据邻近球计算接触遮蔽方向与强度，让球堆缝隙和接触面更立体
         for (b in snap.balls) {
-            if (b.pocketed) continue
+            if (b.pocketed || b.falling) continue
             var nx = 0f
             var nz = 0f
             var wsum = 0f
@@ -887,48 +894,96 @@ class PoolRenderer(
             )
         }
         for (id in 0 until 16) {
-            val start = sinkStartNanos[id]
-            if (start < 0) continue
+            if (!sinkActive[id] && !sinkSettled[id]) continue
             val pi = sinkPocket[id]
-            if (pi !in PoolSpec.pockets.indices) {
-                sinkStartNanos[id] = -1; continue
-            }
-            val elapsedMs = (now - start) / 1_000_000f
-            val t = elapsedMs / SINK_MS
-            if (t >= 1f) {
-                sinkStartNanos[id] = -1; continue
-            }
-            val tt = t.coerceIn(0f, 1f)
-            val p = PoolSpec.pockets[pi]
-            val e = tt * tt * (3f - 2f * tt)
-            val x = lerp(sinkFromX[id], p.x.toFloat(), e)
-            val z = lerp(sinkFromZ[id], p.z.toFloat(), e)
-            val y = r - (r + 0.085f) * tt * tt
+            if (pi !in PoolSpec.pockets.indices) continue
             val b = snap.balls.firstOrNull { it.id == id }
-            drawBall(x, y, z, b?.qw ?: 1f, b?.qx ?: 0f, b?.qy ?: 0f, b?.qz ?: 0f, id, r * (1f - 0.10f * tt))
+            drawBall(sinkX[id], sinkY[id], sinkZ[id],
+                b?.qw ?: 1f, b?.qx ?: 0f, b?.qy ?: 0f, b?.qz ?: 0f, id, r)
         }
     }
 
     private fun hasActiveSinkAnimation(now: Long): Boolean {
-        var any = false
-        for (id in 0 until 16) {
-            val start = sinkStartNanos[id]
-            if (start < 0) continue
-            val elapsedMs = (now - start) / 1_000_000f
-            if (elapsedMs >= SINK_MS) {
-                sinkStartNanos[id] = -1
-            } else {
-                any = true
+        for (id in 0 until 16) if (sinkActive[id]) return true
+        return false
+    }
+
+    /** 袋内下落物理：重力 + 袋底反弹 + 收缩的袋壁碰撞 + 摩擦，停稳后静置在袋底（仍可透过洞口看到）。 */
+    private fun stepSink(id: Int, dt: Float) {
+        val pi = sinkPocket[id]
+        if (pi !in PoolSpec.pockets.indices) { sinkActive[id] = false; return }
+        val p = PoolSpec.pockets[pi]
+        val px = p.x.toFloat(); val pz = p.z.toFloat()
+        val r = PoolSpec.BALL_R.toFloat()
+        val floorCenterY = -0.0272f // 袋底 (-0.056) + 球半径，球会停在袋底
+        var x = sinkX[id]; var y = sinkY[id]; var z = sinkZ[id]
+        var vx = sinkVx[id]; var vy = sinkVy[id]; var vz = sinkVz[id]
+        vy -= 9.81f * dt
+        // 空气/台呢边缘轻微阻力
+        vx *= (1f - 0.35f * dt); vz *= (1f - 0.35f * dt)
+        x += vx * dt; y += vy * dt; z += vz * dt
+        // 袋兜杯壁：往下逐渐收窄
+        val fallT = ((r - y) / (r - floorCenterY)).coerceIn(0f, 1f)
+        val topR = p.captureRadius.toFloat() + 0.002f
+        val wallR = lerp(topR, 0.034f, fallT)
+        var dx = x - px; var dz = z - pz
+        var dist = kotlin.math.hypot(dx.toDouble(), dz.toDouble()).toFloat()
+        if (dist > wallR && dist > 1e-5f) {
+            val nx = dx / dist; val nz = dz / dist
+            x = px + nx * wallR; z = pz + nz * wallR
+            val vn = vx * nx + vz * nz
+            if (vn > 0f) {
+                vx -= (1f + 0.36f) * vn * nx
+                vz -= (1f + 0.36f) * vn * nz
+            }
+            vx *= 0.84f; vz *= 0.84f
+        }
+        // 袋底碰撞与停稳
+        var settled = false
+        if (y <= floorCenterY) {
+            y = floorCenterY
+            if (vy < -0.14f) vy = -vy * 0.30f else vy = 0f
+            val sp = kotlin.math.hypot(vx.toDouble(), vz.toDouble()).toFloat()
+            if (sp > 1e-5f) {
+                val dec = 3.2f * dt
+                val k = ((sp - dec).coerceAtLeast(0f)) / sp
+                vx *= k; vz *= k
+            }
+            if (vy == 0f && kotlin.math.hypot(vx.toDouble(), vz.toDouble()) < 0.035f) {
+                vx = 0f; vz = 0f
+                settled = true
             }
         }
-        return any
+        sinkX[id] = x; sinkY[id] = y; sinkZ[id] = z
+        sinkVx[id] = vx; sinkVy[id] = vy; sinkVz[id] = vz
+        if (settled) {
+            sinkActive[id] = false
+            sinkSettled[id] = true
+        }
+    }
+
+    private fun updateSinkPhysics(now: Long) {
+        val maxStep = 1f / 240f
+        for (id in 0 until 16) {
+            if (!sinkActive[id]) continue
+            val last = sinkLastNanos[id]
+            if (last <= 0L) { sinkLastNanos[id] = now; continue }
+            var remaining = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            sinkLastNanos[id] = now
+            while (remaining > 1e-5f && sinkActive[id]) {
+                val dt = kotlin.math.min(maxStep, remaining)
+                stepSink(id, dt)
+                remaining -= dt
+            }
+        }
     }
 
     private fun updatePocketTransitions(snap: PoolSnapshot, now: Long) {
         if (!pocketStateInit) {
             for (b in snap.balls) {
-                prevPocketed[b.id] = b.pocketed
-                sinkStartNanos[b.id] = -1
+                prevPocketed[b.id] = b.pocketed || b.falling
+                sinkActive[b.id] = false
+                sinkSettled[b.id] = false
                 sinkPocket[b.id] = -1
             }
             pocketStateInit = true
@@ -936,17 +991,29 @@ class PoolRenderer(
         }
         for (b in snap.balls) {
             val was = prevPocketed[b.id]
-            if (b.pocketed && !was && b.pocketIndex in PoolSpec.pockets.indices) {
-                sinkStartNanos[b.id] = now
-                sinkFromX[b.id] = b.x
-                sinkFromZ[b.id] = b.z
+            val inPocket = b.pocketed || b.falling
+            if (inPocket && !was && b.pocketIndex in PoolSpec.pockets.indices) {
+                val r = PoolSpec.BALL_R.toFloat()
+                sinkX[b.id] = b.x
+                sinkY[b.id] = r
+                sinkZ[b.id] = b.z
+                // 入袋瞬间保留水平速度（限制上限避免穿壁弹飞）
+                val sp = kotlin.math.hypot(b.vx.toDouble(), b.vz.toDouble()).toFloat()
+                val k = if (sp > 2.6f) 2.6f / sp else 1f
+                sinkVx[b.id] = b.vx * k
+                sinkVy[b.id] = -0.05f
+                sinkVz[b.id] = b.vz * k
                 sinkPocket[b.id] = b.pocketIndex
+                sinkActive[b.id] = true
+                sinkSettled[b.id] = false
+                sinkLastNanos[b.id] = now
             }
-            if (!b.pocketed) {
-                sinkStartNanos[b.id] = -1
+            if (!inPocket) {
+                sinkActive[b.id] = false
+                sinkSettled[b.id] = false
                 sinkPocket[b.id] = -1
             }
-            prevPocketed[b.id] = b.pocketed
+            prevPocketed[b.id] = inPocket
         }
     }
 
@@ -1373,7 +1440,6 @@ class PoolRenderer(
 
     companion object {
         private const val CUE_LENGTH = 1.42f
-        private const val SINK_MS = 430f
         private const val CUE_CONTACT_SECONDS = 0.07f
         private const val CUE_ANIM_SECONDS = 0.52f
 
