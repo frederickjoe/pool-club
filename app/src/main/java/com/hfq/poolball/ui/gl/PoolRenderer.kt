@@ -683,13 +683,13 @@ class PoolRenderer(
         val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
         for (b in snap.balls) {
             if (b.pocketed) continue
-            // 1) 宽而柔的环境遮蔽晕
-            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.30f)
-            val halo = 2.28f * r
+            // 1) 轻而窄的环境遮蔽晕：只在球底边缘外留一圈很淡的柔影
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.18f)
+            val halo = 1.42f * r
             drawUnlit(plane, mul(t(b.x, 0.0015f, b.z), s(halo, 1f, halo)))
-            // 2) 紧贴球底的接触核心
-            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.86f)
-            val core = 1.56f * r
+            // 2) 紧贴球底的接触核心：直径仅略大于球体，避免出现大黑圈
+            unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.82f)
+            val core = 1.12f * r
             drawUnlit(plane, mul(t(b.x, 0.0018f, b.z), s(core, 1f, core)))
             // 3) 三盏顶灯合成投影方向：拉长的椭圆柔影
             var ox = 0f
@@ -703,17 +703,17 @@ class PoolRenderer(
                 oz += lz * w
                 wsum += w
             }
-            ox = ox / wsum * 0.085f
-            oz = oz / wsum * 0.085f
+            ox = ox / wsum * 0.050f
+            oz = oz / wsum * 0.050f
             val offLen = hypot(ox, oz)
             if (offLen > 0.0025f) {
                 val ang = atan2(oz, ox)
-                val cx = b.x + ox * 0.55f
-                val cz = b.z + oz * 0.55f
-                val longHalf = 1.36f * r + offLen * 0.90f
-                val shortHalf = 1.22f * r
+                val cx = b.x + ox * 0.50f
+                val cz = b.z + oz * 0.50f
+                val longHalf = 1.00f * r + offLen * 0.45f
+                val shortHalf = 0.98f * r
                 val sm = mul(mul(t(cx, 0.0014f, cz), GlMath.rotationY(-ang)), s(longHalf, 1f, shortHalf))
-                unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.36f)
+                unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.16f)
                 drawUnlit(plane, sm)
             }
         }
