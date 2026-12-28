@@ -266,7 +266,6 @@ class PoolRenderer(
 
     // 袋内下落物理动画状态（GL 线程独占）：球落入袋兜后在重力、杯壁和袋底间反弹/滚动直至停稳
     private val sinkActive = BooleanArray(16)
-    private val sinkSettled = BooleanArray(16)
     private val sinkX = FloatArray(16)
     private val sinkY = FloatArray(16)
     private val sinkZ = FloatArray(16)
@@ -389,7 +388,7 @@ class PoolRenderer(
         lastShotSeq = -1
         pocketStateInit = false
         for (i in 0 until 16) {
-            sinkActive[i] = false; sinkSettled[i] = false; sinkPocket[i] = -1
+            sinkActive[i] = false; sinkPocket[i] = -1
             prevPocketed[i] = false
         }
 
@@ -894,7 +893,7 @@ class PoolRenderer(
             )
         }
         for (id in 0 until 16) {
-            if (!sinkActive[id] && !sinkSettled[id]) continue
+            if (!sinkActive[id]) continue
             val pi = sinkPocket[id]
             if (pi !in PoolSpec.pockets.indices) continue
             val b = snap.balls.firstOrNull { it.id == id }
@@ -915,7 +914,6 @@ class PoolRenderer(
         val p = PoolSpec.pockets[pi]
         val px = p.x.toFloat(); val pz = p.z.toFloat()
         val r = PoolSpec.BALL_R.toFloat()
-        val floorCenterY = -0.0272f // 袋底 (-0.056) + 球半径，球会停在袋底
         var x = sinkX[id]; var y = sinkY[id]; var z = sinkZ[id]
         var vx = sinkVx[id]; var vy = sinkVy[id]; var vz = sinkVz[id]
         vy -= 9.81f * dt
@@ -923,7 +921,7 @@ class PoolRenderer(
         vx *= (1f - 0.35f * dt); vz *= (1f - 0.35f * dt)
         x += vx * dt; y += vy * dt; z += vz * dt
         // 袋兜杯壁：往下逐渐收窄
-        val fallT = ((r - y) / (r - floorCenterY)).coerceIn(0f, 1f)
+        val fallT = ((r - y) / (r + 0.0272f)).coerceIn(0f, 1f)
         val topR = p.captureRadius.toFloat() + 0.002f
         val wallR = lerp(topR, 0.034f, fallT)
         var dx = x - px; var dz = z - pz
@@ -938,27 +936,12 @@ class PoolRenderer(
             }
             vx *= 0.84f; vz *= 0.84f
         }
-        // 袋底碰撞与停稳
-        var settled = false
-        if (y <= floorCenterY) {
-            y = floorCenterY
-            if (vy < -0.14f) vy = -vy * 0.30f else vy = 0f
-            val sp = kotlin.math.hypot(vx.toDouble(), vz.toDouble()).toFloat()
-            if (sp > 1e-5f) {
-                val dec = 3.2f * dt
-                val k = ((sp - dec).coerceAtLeast(0f)) / sp
-                vx *= k; vz *= k
-            }
-            if (vy == 0f && kotlin.math.hypot(vx.toDouble(), vz.toDouble()) < 0.035f) {
-                vx = 0f; vz = 0f
-                settled = true
-            }
-        }
         sinkX[id] = x; sinkY[id] = y; sinkZ[id] = z
         sinkVx[id] = vx; sinkVy[id] = vy; sinkVz[id] = vz
-        if (settled) {
+        // 球沉入袋兜/网底以下（低于袋底网格）后不再绘制，视为完全消失在袋内
+        if (y < -0.092f) {
             sinkActive[id] = false
-            sinkSettled[id] = true
+            sinkPocket[id] = -1
         }
     }
 
@@ -983,7 +966,6 @@ class PoolRenderer(
             for (b in snap.balls) {
                 prevPocketed[b.id] = b.pocketed || b.falling
                 sinkActive[b.id] = false
-                sinkSettled[b.id] = false
                 sinkPocket[b.id] = -1
             }
             pocketStateInit = true
@@ -1005,12 +987,10 @@ class PoolRenderer(
                 sinkVz[b.id] = b.vz * k
                 sinkPocket[b.id] = b.pocketIndex
                 sinkActive[b.id] = true
-                sinkSettled[b.id] = false
                 sinkLastNanos[b.id] = now
             }
             if (!inPocket) {
                 sinkActive[b.id] = false
-                sinkSettled[b.id] = false
                 sinkPocket[b.id] = -1
             }
             prevPocketed[b.id] = inPocket
