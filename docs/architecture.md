@@ -135,8 +135,8 @@ app/src/main/java/com/hfq/poolball/
 
 ## 音效资源
 
-`res/raw/` 共 6 个 16-bit 单声道 **44100Hz** WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_win / sfx_lose / sfx_ui_click`。其中 `sfx_ball_hit.wav` 使用 CC0 真实录音，其余 5 个由 `tools/gen_sounds.py`（numpy）合成，重新生成：`python3 tools/gen_sounds.py`。落袋音效已移除：`SoundFx` 不再加载 `sfx_pocket`，`PoolViewModel.drainPhysicsSounds()` 对 `SoundKind.POCKET` 直接忽略。
+`res/raw/` 共 6 个 16-bit 单声道 **44100Hz** WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_win / sfx_lose / sfx_ui_click`。其中 `sfx_ball_hit.wav` 与 `sfx_cushion.wav` 使用 CC0 真实录音，其余 4 个由 `tools/gen_sounds.py`（numpy）合成，重新生成：`python3 tools/gen_sounds.py`（脚本不会覆盖两个真实录音文件）。落袋音效已移除：`SoundFx` 不再加载 `sfx_pocket`，`PoolViewModel.drainPhysicsSounds()` 对 `SoundKind.POCKET` 直接忽略。
 
 - `sfx_ball_hit`（CC0 真实录音）：Freesound **“billiard ball clack” by Za-Games**，sound #539854，许可证 CC0 1.0（https://freesound.org/people/Za-Games/sounds/539854/）。原录音 44.1kHz 单声道，解码为 WAV 后去除直流、按峰值归一化到 0.90 并做首尾极短淡化；保留真实碰撞的密集模态、约 0.24s 自然余韵与环境感（质心约 2.1kHz，能量主要在 800~2500Hz 并带 2.5k~6k 清脆泛音）。
 - `sfx_cue_strike`：皮头冲击瞬态 900~5500Hz + 360~3700Hz 模态；质心约 0.87kHz，800~2500Hz 约 66%，衰减约 42ms，较球碰球柔和的“啪/笃”。
-- `sfx_cushion`：280~4300Hz 压陷噪声 + 150~3100Hz 模态；质心约 0.49kHz，200~800Hz 约 87%、800~2500Hz 约 9%、200Hz 以下仅约 4%，衰减约 88ms，呈橡胶库边 + 木轨箱体共鸣。
+- `sfx_cushion`（CC0 真实录音）：Freesound **“pool-ball-bounce-off-rail.wav” by mccarthy@bedmas.com**，sound #42364，许可证 CC0 1.0（https://freesound.org/people/mccarthy@bedmas.com/sounds/42364/）。截取 366~606ms 的单次撞库冲击（约 0.24s），去直流、按峰值归一化到 0.88 并做 2ms 淡入/25ms 淡出；质心约 0.36kHz，200~800Hz 占约 93%，呈真实橡胶库边 + 木轨的闷实撞击声。

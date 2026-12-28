@@ -4,14 +4,15 @@
 运行：
     python3 tools/gen_sounds.py
 输出到 app/src/main/res/raw/：
-    sfx_cushion.wav / sfx_cue_strike.wav / sfx_win.wav / sfx_lose.wav / sfx_ui_click.wav
+    sfx_cue_strike.wav / sfx_win.wav / sfx_lose.wav / sfx_ui_click.wav
 
 说明：
-- sfx_ball_hit.wav 不使用本脚本生成，而是使用 CC0 真实录音
-  “billiard ball clack” by Za-Games（Freesound #539854，CC0 1.0），
-  来源：https://freesound.org/people/Za-Games/sounds/539854/
+- sfx_ball_hit.wav 与 sfx_cushion.wav 不使用本脚本生成，而是使用 CC0 真实录音：
+  * sfx_ball_hit.wav：“billiard ball clack” by Za-Games（Freesound #539854，CC0 1.0），
+    https://freesound.org/people/Za-Games/sounds/539854/
+  * sfx_cushion.wav：“pool-ball-bounce-off-rail.wav” by mccarthy@bedmas.com（Freesound #42364，CC0 1.0），
+    https://freesound.org/people/mccarthy@bedmas.com/sounds/42364/
 - 落袋音效已按要求移除（PoolViewModel 不再播放 POCKET 声音，res/raw 不包含 sfx_pocket.wav）。
-- 撞库：橡胶库边 + 木质轨道的中低频“砰”声。
 - 球杆击球：皮头撞球较柔和的“啪/笃”声。
 """
 import os
@@ -105,39 +106,6 @@ def add_early_reflections(x, tail_s=0.075, taps=((7, 0.10), (13, 0.07), (21, 0.0
         if shift + len(x) <= len(out):
             out[shift:shift + len(x)] += x * gain
     return out
-
-
-def make_cushion():
-    """橡胶库边 + 木质轨道：有弹性冲击感的“砰/笃”，低中频厚实但不闷成低音炮。"""
-    dur = 0.34
-    t = t_axis(dur)
-    out = np.zeros_like(t)
-
-    # 橡胶压陷瞬态：中频为主，带一点表面摩擦“扑”
-    out += 0.27 * noise_burst(dur, 280, 2400, 62, 0.00027)
-    out += 0.18 * noise_burst(dur, 700, 4300, 138, 0.00017)
-    out += 0.080 * noise_burst(dur, 2400, 7200, 260, 0.00014)
-
-    # 模态群：保留低中频厚度，同时强化 800~2500Hz 的木质轨道箱体共鸣
-    modes = (
-        (150.0, 0.060, 24.0),
-        (235.0, 0.130, 28.0),
-        (330.0, 0.230, 32.0),
-        (455.0, 0.300, 37.0),
-        (610.0, 0.330, 43.0),
-        (790.0, 0.320, 50.0),
-        (995.0, 0.300, 58.0),
-        (1230.0, 0.260, 68.0),
-        (1500.0, 0.210, 80.0),
-        (1810.0, 0.160, 94.0),
-        (2170.0, 0.115, 110.0),
-        (2600.0, 0.080, 126.0),
-        (3100.0, 0.050, 145.0),
-    )
-    for freq, amp, decay in modes:
-        out += modal(t, freq, decay, amp, rise=0.00028, detune=0.016)
-    out = add_early_reflections(out, tail_s=0.075, taps=((9, 0.075), (16, 0.052), (27, 0.036), (42, 0.022)))
-    return fade(normalize(out, 0.82), 2.5)
 
 
 def make_cue_strike():
@@ -235,7 +203,6 @@ def write_wav(name, samples):
 
 
 def main():
-    write_wav("sfx_cushion.wav", make_cushion())
     write_wav("sfx_cue_strike.wav", make_cue_strike())
     write_wav("sfx_win.wav", make_win())
     write_wav("sfx_lose.wav", make_lose())

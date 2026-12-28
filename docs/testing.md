@@ -140,7 +140,8 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - 合成音效几轮调整后球碰球仍被反馈“太假”，改为直接使用网上的 CC0 真实录音：
   - `sfx_ball_hit.wav`：Freesound “billiard ball clack” by Za-Games（#539854，CC0 1.0，https://freesound.org/people/Za-Games/sounds/539854/）。下载 44.1kHz 预览音轨，解码为单声道 16-bit WAV，去直流、峰值归一化到 0.90、首尾短淡化；时长约 0.239s，保留真实记碰撞的自然衰减与环境感（分析：质心约 2.1kHz、800~2500Hz 占约 81%、2.5k~6k 约 11%，10ms RMS 包络约 0.51→0.21→0.18→0.15→0.10）。
   - 落袋音效按要求移除：删除 `res/raw/sfx_pocket.wav`、`SoundFx` 加载项与 `gen_sounds.py` 生成函数；`PoolViewModel.drainPhysicsSounds()` 对 `SoundKind.POCKET` 不播放。
-  - 其余保留：`sfx_cue_strike`（质心约 0.87kHz）、`sfx_cushion`（质心约 0.49kHz）、胜负与 UI 点击。
+  - `sfx_cushion.wav`：真实录音同样被反馈合成版不像，改用 Freesound **“pool-ball-bounce-off-rail.wav” by mccarthy@bedmas.com**（#42364，CC0 1.0，https://freesound.org/people/mccarthy@bedmas.com/sounds/42364/）。截取 366~606ms 单次撞库冲击，去直流、峰值归一化到 0.88、2ms 淡入/25ms 淡出；时长约 0.24s，质心约 0.36kHz、200~800Hz 占约 93%，保留原录音的自然余韵。
+  - 其余保留：`sfx_cue_strike`（质心约 0.87kHz）、胜负与 UI 点击；`gen_sounds.py` 不再生成/覆盖 `sfx_ball_hit.wav` 与 `sfx_cushion.wav`。
 - 模拟器安装新包后触发击球、球碰球、撞库、落袋，`logcat` 无 `SoundPool` / `AudioTrack` 错误；模拟器 `-no-audio` 无法验证听感，真实球碰球录音的最终听感以真机扬声器/耳机为准。
 
 ## 4.8 3P 相机不追滚动母球、停稳后平滑归位（2026-12-28）
