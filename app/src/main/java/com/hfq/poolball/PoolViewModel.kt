@@ -484,7 +484,8 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
             val i = s.intensity.toFloat().coerceIn(0f, 1f)
             when (s.kind) {
                 SoundKind.BALL_HIT -> sfx.play(R.raw.sfx_ball_hit, 0.20f + 0.68f * i, 0.94f + 0.14f * i)
-                SoundKind.CUSHION -> sfx.play(R.raw.sfx_cushion, 0.18f + 0.62f * i, 0.93f + 0.12f * i)
+                // 撞库录音本身能量偏低频，适当提高播放音量，让听感与球碰球更平衡
+                SoundKind.CUSHION -> sfx.play(R.raw.sfx_cushion, 0.36f + 0.64f * i, 0.93f + 0.12f * i)
                 SoundKind.POCKET -> Unit // 落袋静音：按要求不播放落袋音效
                 SoundKind.CUE_STRIKE -> sfx.play(R.raw.sfx_cue_strike, 0.42f + 0.52f * i, 1f)
             }
