@@ -37,6 +37,7 @@ import java.util.Random
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 
 /** 供 GL 出杆动画使用的最近一次击球信息（击球瞬间的母球位置与方向）。 */
@@ -483,7 +484,8 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         for (s in picked) {
             val i = s.intensity.toFloat().coerceIn(0f, 1f)
             when (s.kind) {
-                SoundKind.BALL_HIT -> sfx.play(R.raw.sfx_ball_hit, 0.20f + 0.68f * i, 0.94f + 0.14f * i)
+                // 球碰球音量按强度 1.5 次幂做更大动态对比：慢速轻碰很轻，快速撞击才响亮
+                SoundKind.BALL_HIT -> sfx.play(R.raw.sfx_ball_hit, 0.98f * i.pow(1.5f), 0.94f + 0.14f * i)
                 // 撞库录音本身能量偏低频，适当提高播放音量，让听感与球碰球更平衡
                 SoundKind.CUSHION -> sfx.play(R.raw.sfx_cushion, 0.36f + 0.64f * i, 0.93f + 0.12f * i)
                 SoundKind.POCKET -> Unit // 落袋静音：按要求不播放落袋音效

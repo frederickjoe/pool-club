@@ -51,7 +51,7 @@ app/src/main/java/com/hfq/poolball/
 - `PoolViewModel` 是唯一可变状态持有者；UI 只读 `State<PoolUi>` 并回调 VM 方法。
 - 对局循环：`viewModelScope` 常驻协程每 ~8ms 检查，前景且 `Phase.MOVING` 时把真实经过时间喂给 `PoolMatch.advance(dt)`（内部固定 480Hz 累加器）；每 ~16ms 发布一次 UI/GL 快照，保证球运动流畅。
 - AI 在 `Dispatchers.Default` 对 `match.deepCopy(silent=true)` 做规划与推演，主线程只做最终核对（`serial`/`shotCount`/阶段）并应用方案；切后台取消 AI 任务，回前台按存档重新规划。
-- 音效：物理层在 `collectSounds=true` 时写入 `PhysicsSound` 列表，VM 每帧 drain 并按强度排序最多播放 5 个；AI 推演副本 `collectSounds=false`。播放音量：球碰球 `0.20+0.68·i`，撞库 `0.36+0.64·i`（撞库录音偏中低频，抬高音量以匹配球碰球响度），击球 `0.42+0.52·i`，落袋静音。
+- 音效：物理层在 `collectSounds=true` 时写入 `PhysicsSound` 列表，VM 每帧 drain 并按强度排序最多播放 5 个；AI 推演副本 `collectSounds=false`。播放音量：球碰球 `0.98·i^1.5`（物理强度 `i=clamp(-vn/5, 0.02..1)`，慢速轻碰很轻、快速撞击才响；播放速率 `0.94+0.14·i`），撞库 `0.36+0.64·i`（撞库录音偏中低频，抬高音量以匹配球碰球响度），击球 `0.42+0.52·i`，落袋静音。
 
 ## 规则状态机（`PoolMatch`）
 

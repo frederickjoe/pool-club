@@ -475,7 +475,8 @@ class PoolWorld {
                     else if (b.id == 0 && a.id != 0) events.firstHit = a.id
                 }
                 if (collectSounds) {
-                    val intensity = (min(1.0, -vn / 5.0)).coerceAtLeast(0.08)
+                    // 球碰球保留极低速事件（下限 0.02），音量曲线再按幂次拉开快慢对比
+                    val intensity = (min(1.0, -vn / 5.0)).coerceAtLeast(0.02)
                     sounds.add(PhysicsSound(SoundKind.BALL_HIT, intensity))
                 }
             }
