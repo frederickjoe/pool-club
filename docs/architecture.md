@@ -135,10 +135,8 @@ app/src/main/java/com/hfq/poolball/
 
 ## 音效资源
 
-`tools/gen_sounds.py` 用 numpy 合成 7 个 16-bit 单声道 **44100Hz** WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_pocket / sfx_win / sfx_lose / sfx_ui_click`，放在 `res/raw/`。重新生成：`python3 tools/gen_sounds.py`。
+`res/raw/` 共 6 个 16-bit 单声道 **44100Hz** WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_win / sfx_lose / sfx_ui_click`。其中 `sfx_ball_hit.wav` 使用 CC0 真实录音，其余 5 个由 `tools/gen_sounds.py`（numpy）合成，重新生成：`python3 tools/gen_sounds.py`。落袋音效已移除：`SoundFx` 不再加载 `sfx_pocket`，`PoolViewModel.drainPhysicsSounds()` 对 `SoundKind.POCKET` 直接忽略。
 
-球类音效采用“带通噪声瞬态 + 密集非谐指数衰减模态群（主峰+轻微失谐副峰）+ 多抽头早期反射”合成；瞬态噪声只占小部分，主体由多模态共鸣提供实体感与衰减余韵，避免纯正弦木棒敲击或只剩干薄高频噪声：
-- `sfx_ball_hit`：520~10100Hz 非谐模态群 + 1.5k~9.5kHz 短瞬态 + 球房早期反射；频谱质心约 2.1kHz，200~800Hz 约 9%、800~2500Hz 约 64%、2.5k~6kHz 约 27%，-30dB 衰减约 58ms，形成有球体厚度和清脆高频的酚醛树脂球“咔嗒”。
+- `sfx_ball_hit`（CC0 真实录音）：Freesound **“billiard ball clack” by Za-Games**，sound #539854，许可证 CC0 1.0（https://freesound.org/people/Za-Games/sounds/539854/）。原录音 44.1kHz 单声道，解码为 WAV 后去除直流、按峰值归一化到 0.90 并做首尾极短淡化；保留真实碰撞的密集模态、约 0.24s 自然余韵与环境感（质心约 2.1kHz，能量主要在 800~2500Hz 并带 2.5k~6k 清脆泛音）。
 - `sfx_cue_strike`：皮头冲击瞬态 900~5500Hz + 360~3700Hz 模态；质心约 0.87kHz，800~2500Hz 约 66%，衰减约 42ms，较球碰球柔和的“啪/笃”。
 - `sfx_cushion`：280~4300Hz 压陷噪声 + 150~3100Hz 模态；质心约 0.49kHz，200~800Hz 约 87%、800~2500Hz 约 9%、200Hz 以下仅约 4%，衰减约 88ms，呈橡胶库边 + 木轨箱体共鸣。
-- `sfx_pocket`：0ms 袋口衬垫轻碰 → 55ms 袋兜/回球道主闷响 → 145/215/295/385/490ms 五次渐弱清脆弹跳 + 160~900Hz 轻滚动尾音；质心约 0.81kHz（200~800Hz 74%、800~2500Hz 23%），总长约 0.8s。

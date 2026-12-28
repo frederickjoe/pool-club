@@ -5,7 +5,7 @@ import android.media.AudioAttributes
 import android.media.SoundPool
 import com.hfq.poolball.R
 
-/** 轻量音效池：程序化 WAV（击球、球碰球、撞库、落袋、胜负）。 */
+/** 轻量音效池：击球、真实录音球碰球、撞库、胜负与 UI（不播放落袋声）。 */
 class SoundFx(context: Context) {
     private val appContext: Context = context.applicationContext
     private val pool: SoundPool = SoundPool.Builder()
@@ -28,7 +28,6 @@ class SoundFx(context: Context) {
         load(R.raw.sfx_ball_hit)
         load(R.raw.sfx_cue_strike)
         load(R.raw.sfx_cushion)
-        load(R.raw.sfx_pocket)
         load(R.raw.sfx_win)
         load(R.raw.sfx_lose)
         load(R.raw.sfx_ui_click)

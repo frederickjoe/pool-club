@@ -137,12 +137,11 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 ## 4.7 音效重做（2026-12-28）
 
 - 旧音效（22050Hz）的问题：球碰球只用了少量低频正弦（930/1860/3170Hz）+ 衰减很快的噪声，听感干涩、像木棒敲击；撞库是 150/228/410Hz 低频噪声加一点点高频；落袋是 86/128Hz 超低频隆隆声 + 三个简单正弦，缺少袋兜空腔与回球道弹跳。
-- 新音效改为 44100Hz，由 `tools/gen_sounds.py` 用“带通冲击噪声 + 密集非谐阻尼模态群 + 极短早期反射”合成，并用频谱指标核对。中途第一版把球碰球做得过薄过高（质心 4.5kHz、2.5kHz 以上占 60%、-30dB 仅 38ms），反而更干更像敲击；随后反向修正为“多模态实体共鸣 + 少量瞬态”，并把撞库/落袋/击球从过闷的低频拉回中频清晰度：
-  - `sfx_ball_hit`：质心约 2.1kHz，200~800Hz 约 9%、800~2500Hz 约 64%、2.5k~6kHz 约 27%，-30dB 衰减约 58ms，带球体厚度、清晰高频与短球房反射；
-  - `sfx_cue_strike`：质心约 0.87kHz，200~800Hz 约 32%、800~2500Hz 约 66%，衰减约 42ms；
-  - `sfx_cushion`：质心约 0.49kHz，200~800Hz 约 87%、800~2500Hz 约 9%、200Hz 以下约 4%，衰减约 88ms，低中频厚实但有木质库边箱体共鸣而非低频轰鸣；
-  - `sfx_pocket`：质心约 0.81kHz，200~800Hz 约 74%、800~2500Hz 约 23%，含 55ms 袋兜主闷响 + 5 次渐弱回球道弹跳 + 轻滚动尾音，总长 0.8s。
-- 模拟器安装新包后实际对局触发击球、球碰球、撞库、落袋，`logcat` 无 `SoundPool` / `AudioTrack` 错误；模拟器 `-no-audio` 无法验证听感，最终听感以真机扬声器/耳机为准。
+- 合成音效几轮调整后球碰球仍被反馈“太假”，改为直接使用网上的 CC0 真实录音：
+  - `sfx_ball_hit.wav`：Freesound “billiard ball clack” by Za-Games（#539854，CC0 1.0，https://freesound.org/people/Za-Games/sounds/539854/）。下载 44.1kHz 预览音轨，解码为单声道 16-bit WAV，去直流、峰值归一化到 0.90、首尾短淡化；时长约 0.239s，保留真实记碰撞的自然衰减与环境感（分析：质心约 2.1kHz、800~2500Hz 占约 81%、2.5k~6k 约 11%，10ms RMS 包络约 0.51→0.21→0.18→0.15→0.10）。
+  - 落袋音效按要求移除：删除 `res/raw/sfx_pocket.wav`、`SoundFx` 加载项与 `gen_sounds.py` 生成函数；`PoolViewModel.drainPhysicsSounds()` 对 `SoundKind.POCKET` 不播放。
+  - 其余保留：`sfx_cue_strike`（质心约 0.87kHz）、`sfx_cushion`（质心约 0.49kHz）、胜负与 UI 点击。
+- 模拟器安装新包后触发击球、球碰球、撞库、落袋，`logcat` 无 `SoundPool` / `AudioTrack` 错误；模拟器 `-no-audio` 无法验证听感，真实球碰球录音的最终听感以真机扬声器/耳机为准。
 
 ## 4.8 3P 相机不追滚动母球、停稳后平滑归位（2026-12-28）
 

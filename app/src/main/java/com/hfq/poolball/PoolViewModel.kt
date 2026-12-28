@@ -485,7 +485,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
             when (s.kind) {
                 SoundKind.BALL_HIT -> sfx.play(R.raw.sfx_ball_hit, 0.20f + 0.68f * i, 0.94f + 0.14f * i)
                 SoundKind.CUSHION -> sfx.play(R.raw.sfx_cushion, 0.18f + 0.62f * i, 0.93f + 0.12f * i)
-                SoundKind.POCKET -> sfx.play(R.raw.sfx_pocket, 0.86f, 1f)
+                SoundKind.POCKET -> Unit // 落袋静音：按要求不播放落袋音效
                 SoundKind.CUE_STRIKE -> sfx.play(R.raw.sfx_cue_strike, 0.42f + 0.52f * i, 1f)
             }
         }
