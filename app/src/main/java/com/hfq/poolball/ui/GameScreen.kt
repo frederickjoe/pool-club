@@ -157,8 +157,8 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
             ) {
                 ControlPanel(
                     game = game,
-                    onAimLeft = { vm.nudgeAim(-0.3) },
-                    onAimRight = { vm.nudgeAim(0.3) },
+                    onAimLeft = { vm.nudgeAimFine(-1) },
+                    onAimRight = { vm.nudgeAimFine(1) },
                     onSpin = { s, t -> vm.setSpin(s, t) },
                     onShoot = { vm.shoot() },
                     onConfirmPlacement = { vm.confirmPlacement() },

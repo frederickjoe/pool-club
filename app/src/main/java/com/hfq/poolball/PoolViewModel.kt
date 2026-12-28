@@ -57,6 +57,7 @@ private data class StrikeInfo(
 class PoolViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val AIM_SWIPE_DEG = 150.0
+        const val AIM_FINE_STEP_DEG = 0.1
     }
 
     private val store = PoolStore(app)
@@ -296,6 +297,12 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         if (screen != AppScreen.GAME || m.phase != Phase.AIM || m.currentPlayer != Players.HUMAN) return
         aimAngleRad = normalizeAngle(aimAngleRad + Math.toRadians(deltaDeg))
         publish()
+    }
+
+    /** 瞄准微调按钮：每次仅转动 [AIM_FINE_STEP_DEG] 度，便于精细瞄准。 */
+    fun nudgeAimFine(direction: Int) {
+        if (direction == 0) return
+        nudgeAim(if (direction < 0) -AIM_FINE_STEP_DEG else AIM_FINE_STEP_DEG)
     }
 
     fun setPower(p: Float) {
