@@ -780,12 +780,11 @@ object PoolTextures {
         c.drawLine(724f, 0f, 724f, 150f, beamDark)
         c.drawLine(0f, 112f, w.toFloat(), 112f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(95, 8, 7, 7); strokeWidth = 9f })
 
-        // 三盏暖色长条灯罩
-        val lampColors = intArrayOf(argb(255, 255, 250, 236), argb(252, 255, 236, 200), argb(230, 255, 208, 148), argb(88, 200, 128, 64), argb(0, 120, 70, 30))
-        val lampStops = floatArrayOf(0f, 0.38f, 0.68f, 0.88f, 1f)
-        glowOval(512f, 66f, 112f, 30f, lampColors, lampStops)
-        glowOval(356f, 82f, 94f, 26f, lampColors, lampStops)
-        glowOval(668f, 82f, 94f, 26f, lampColors, lampStops)
+        // 单个大的暖色矩形面光源灯罩（宽约 1.32m × 深 0.48m），与场景单一大平面顶灯一致
+        val lampColors = intArrayOf(argb(255, 255, 250, 236), argb(252, 255, 236, 200), argb(232, 255, 208, 148), argb(90, 200, 128, 64), argb(0, 120, 70, 30))
+        val lampStops = floatArrayOf(0f, 0.42f, 0.72f, 0.90f, 1f)
+        glowOval(512f, 74f, 185f, 48f, lampColors, lampStops)
+        glowOval(512f, 74f, 120f, 24f, intArrayOf(argb(220, 255, 246, 226), argb(160, 255, 226, 180), argb(0, 255, 200, 130)), floatArrayOf(0f, 0.55f, 1f))
 
         // 两侧墙面暖色壁灯
         val sconceColors = intArrayOf(argb(190, 255, 206, 140), argb(96, 235, 160, 90), argb(0, 180, 110, 60))

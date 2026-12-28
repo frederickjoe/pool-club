@@ -507,10 +507,8 @@ class PoolRenderer(
     private fun bindLitFrame(cam: CameraMatrices) {
         litProg.setMat4("uViewProj", cam.viewProj)
         litProg.setVec3("uCamPos", cam.eye.x, cam.eye.y, cam.eye.z)
-        // 三盏低垂暖色顶灯：产生明暗光池、球面高光与木框清漆反光
-        litProg.setVec3("uL0", -0.74f, 1.22f, 0.12f)
-        litProg.setVec3("uL1", 0.02f, 1.34f, -0.06f)
-        litProg.setVec3("uL2", 0.74f, 1.22f, 0.12f)
+        // 单个大平面顶灯（宽 1.32m × 深 0.48m，离台面约 1.36m）：统一光源，投下单一柔和阴影
+        litProg.setVec3("uL0", 0f, 1.36f, 0f)
         litProg.setVec3("uLightColor", 0.86f, 0.79f, 0.67f)
         litProg.setInt("uTex", 0)
         litProg.setInt("uNormalTex", 2)
@@ -708,8 +706,9 @@ class PoolRenderer(
         unlitProg.setInt("uTex", 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texShadowBall)
-        val lampX = floatArrayOf(-0.74f, 0.02f, 0.74f)
-        val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
+        val lightX = 0f
+        val lightZ = 0f
+        val lightY = 1.36f
         for (b in snap.balls) {
             if (b.pocketed) continue
             // 1) 轻而窄的环境遮蔽晕：只在球底边缘外留一圈很淡的柔影
@@ -720,27 +719,17 @@ class PoolRenderer(
             unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.82f)
             val core = 1.12f * r
             drawUnlit(plane, mul(t(b.x, 0.0018f, b.z), s(core, 1f, core)))
-            // 3) 三盏顶灯合成投影方向：拉长的椭圆柔影
-            var ox = 0f
-            var oz = 0f
-            var wsum = 0f
-            for (i in 0..2) {
-                val lx = b.x - lampX[i]
-                val lz = b.z - lampZ[i]
-                val w = 1f / (lx * lx + lz * lz + 0.22f)
-                ox += lx * w
-                oz += lz * w
-                wsum += w
-            }
-            ox = ox / wsum * 0.050f
-            oz = oz / wsum * 0.050f
+            // 3) 单个大平面顶灯的投影：影心沿远离灯心的方向轻微偏移，带大面光源的柔和椭圆
+            val k = r / (lightY - r)
+            val ox = (b.x - lightX) * k
+            val oz = (b.z - lightZ) * k
             val offLen = hypot(ox, oz)
-            if (offLen > 0.0025f) {
+            if (offLen > 0.0005f) {
                 val ang = atan2(oz, ox)
-                val cx = b.x + ox * 0.50f
-                val cz = b.z + oz * 0.50f
-                val longHalf = 1.00f * r + offLen * 0.45f
-                val shortHalf = 0.98f * r
+                val cx = b.x + ox * 0.65f
+                val cz = b.z + oz * 0.65f
+                val longHalf = 1.02f * r + offLen * 0.32f
+                val shortHalf = 1.00f * r + offLen * 0.10f
                 val sm = mul(mul(t(cx, 0.0014f, cz), GlMath.rotationY(-ang)), s(longHalf, 1f, shortHalf))
                 unlitProg.setVec4("uColor", 1f, 1f, 1f, 0.16f)
                 drawUnlit(plane, sm)
@@ -823,9 +812,7 @@ class PoolRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         ballProg.setMat4("uViewProj", frameViewProj)
         ballProg.setVec3("uCamPos", frameCamPos.x, frameCamPos.y, frameCamPos.z)
-        ballProg.setVec3("uL0", -0.74f, 1.22f, 0.12f)
-        ballProg.setVec3("uL1", 0.02f, 1.34f, -0.06f)
-        ballProg.setVec3("uL2", 0.74f, 1.22f, 0.12f)
+        ballProg.setVec3("uL0", 0f, 1.36f, 0f)
         ballProg.setVec3("uBallLight", 1.0f, 0.86f, 0.68f)
         ballProg.setMat4("uModel", model)
         ballProg.setVec3("uTint", tintR, tintG, tintB)
@@ -1285,16 +1272,16 @@ class PoolRenderer(
         val tipY = r + p.top * r + p.lift
         val footLen = CUE_LENGTH * ce
 
-        // 三盏顶灯分别投影；每盏灯用横向 alpha 渐变（中心实、边缘渐隐到 0）的连续软带，
-        // 避免多层硬边四边形叠加出方块/马赛克。
-        val lampX = floatArrayOf(-0.74f, 0.02f, 0.74f)
-        val lampY = floatArrayOf(1.22f, 1.34f, 1.22f)
-        val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
-        val steps = 24
+        // 单个大平面顶灯（中心 0,1.36,0）：只投下一条连续软影；
+        // 灯面尺寸大，半影随杆身高度迅速变宽变虚，横向用多车道 alpha 渐变避免马赛克。
+        val lightX = 0f
+        val lightY = 1.36f
+        val lightZ = 0f
+        val steps = 26
         val t0 = 0.02f
         val t1 = 0.93f
-        val lanes = floatArrayOf(-1f, -0.62f, -0.26f, 0f, 0.26f, 0.62f, 1f)
-        val laneFalloff = floatArrayOf(0f, 0.20f, 0.68f, 1f, 0.68f, 0.20f, 0f)
+        val lanes = floatArrayOf(-1f, -0.72f, -0.46f, -0.22f, 0f, 0.22f, 0.46f, 0.72f, 1f)
+        val laneFalloff = floatArrayOf(0f, 0.10f, 0.30f, 0.64f, 1f, 0.64f, 0.30f, 0.10f, 0f)
         val maxX = PoolSpec.PLAY_L.toFloat() - 0.004f
         val maxZ = PoolSpec.PLAY_W.toFloat() - 0.004f
 
@@ -1302,21 +1289,21 @@ class PoolRenderer(
             t < 0.30f -> lerp(0.0058f, 0.0130f, t / 0.30f)
             else -> lerp(0.0130f, 0.0148f, ((t - 0.30f) / 0.70f).coerceIn(0f, 1f))
         }
-        fun shadowPoint(t: Float, li: Int): Pair<Float, Float> {
+        fun shadowPointAndK(t: Float): Triple<Float, Float, Float> {
             val hx = tipX - dx * footLen * t
             val hz = tipZ - dz * footLen * t
-            val hy = (tipY + se * CUE_LENGTH * t).coerceAtMost(lampY[li] - 0.15f)
-            val k = hy / (lampY[li] - hy)
-            return (hx + (hx - lampX[li]) * k) to (hz + (hz - lampZ[li]) * k)
+            val hy = (tipY + se * CUE_LENGTH * t).coerceAtMost(lightY - 0.15f)
+            val k = hy / (lightY - hy)
+            return Triple(hx + (hx - lightX) * k, hz + (hz - lightZ) * k, k)
         }
-        fun addSoftStrip(lightIdx: Int, widthScale: Float, alpha: Float) {
+        fun addSoftShadow(widthScale: Float, alpha: Float) {
             val pts = Array(steps + 1) { i ->
                 val t = lerp(t0, t1, i.toFloat() / steps)
-                val (x, z) = shadowPoint(t, lightIdx)
-                val h = (tipY + se * CUE_LENGTH * t).coerceAtLeast(0.02f)
+                val (x, z, k) = shadowPointAndK(t)
                 val rad = cueRadiusAt(t)
-                val halfW = (rad * 1.35f + 0.0032f + 0.026f * h) * widthScale
-                Triple(x to z, halfW, t)
+                // 大平面灯的几何半影：约 0.46m 等效光源半径按高度比例投影 + 杆半径放大
+                val halfW = (rad * (1f + k) + 0.46f * k) * widthScale
+                Triple(x to z, halfW, k)
             }
             val col = floatArrayOf(0.0f, 0.010f, 0.008f)
             val y = 0.0014f
@@ -1338,7 +1325,6 @@ class PoolRenderer(
                     val x10 = c1.first + nx * w1 * f0; val z10 = c1.second + nz * w1 * f0
                     val x11 = c1.first + nx * w1 * f1; val z11 = c1.second + nz * w1 * f1
                     val x01 = c0.first + nx * w0 * f1; val z01 = c0.second + nz * w0 * f1
-                    // 两个三角形，逐顶点 alpha 横向渐变 + 沿杆方向平滑过渡
                     cb.vertex(x00, y, z00, floatArrayOf(col[0], col[1], col[2], a0))
                     cb.vertex(x10, y, z10, floatArrayOf(col[0], col[1], col[2], a0))
                     cb.vertex(x11, y, z11, floatArrayOf(col[0], col[1], col[2], a1))
@@ -1348,11 +1334,9 @@ class PoolRenderer(
                 }
             }
         }
-        for (li in 0..2) {
-            // 宽柔外晕 + 较实内影，同为连续 alpha 渐变，三灯叠加得到自然软影
-            addSoftStrip(li, 2.10f, 0.140f)
-            addSoftStrip(li, 1.10f, 0.220f)
-        }
+        // 宽柔半影 + 较实的本影核心，单一光源叠出一条自然的软杆影
+        addSoftShadow(1.0f, 0.20f)
+        addSoftShadow(0.52f, 0.16f)
     }
 
     private fun appendGuide(cb: ColorBuilder, gs: GuideSnap) {
@@ -1459,8 +1443,6 @@ class PoolRenderer(
             uniform float uAlpha;
             uniform vec3 uCamPos;
             uniform vec3 uL0;
-            uniform vec3 uL1;
-            uniform vec3 uL2;
             uniform vec3 uBallLight;
             uniform vec3 uNeighborDir;
             uniform float uNeighborAO;
@@ -1505,39 +1487,19 @@ class PoolRenderer(
                 float neighborAO = (1.0 - uNeighborAO * nFacing) * uNeighborShade;
                 float ao = contactAO * neighborAO;
 
-                // 三盏暖色顶灯：漫反射 + 面光源镜面反射
-                vec3 directDiff = vec3(0.0);
-                vec3 directSpec = vec3(0.0);
-                vec3 lights[3] = vec3[3](uL0, uL1, uL2);
-                for (int i = 0; i < 3; i++) {
-                    vec3 toL = lights[i] - vWorldPos;
-                    float d2 = dot(toL, toL);
-                    vec3 L = toL * inversesqrt(max(d2, 1e-6));
-                    float att = 1.0 / (0.50 + 0.62 * d2);
-                    float ndl = max(dot(N, L), 0.0);
-                    directDiff += vec3(ndl * att);
-
-                    // 用 4 个略微错开的虚拟发光点近似圆角矩形面光源，高光更长更柔和
-                    vec3 tx = cross(vec3(0.0, 0.0, 1.0), L);
-                    float txl = length(tx);
-                    tx = txl > 0.05 ? tx / txl : vec3(1.0, 0.0, 0.0);
-                    vec3 ty = cross(L, tx);
-                    // 五个错位虚拟发光点：模拟长条灯罩在球面拉长、带柔边的倒影
-                    vec3 La = normalize(L + tx * 0.060 + ty * 0.034);
-                    vec3 Lb = normalize(L - tx * 0.060 + ty * 0.034);
-                    vec3 Lc = normalize(L + ty * 0.040 - tx * 0.022);
-                    vec3 Ld = normalize(L - ty * 0.042 + tx * 0.020);
-                    float r0 = max(dot(R, L), 0.0);
-                    float ra = max(dot(R, La), 0.0);
-                    float rb = max(dot(R, Lb), 0.0);
-                    float rc = max(dot(R, Lc), 0.0);
-                    float rd = max(dot(R, Ld), 0.0);
-                    float core = (pow(r0, 180.0) + pow(ra, 180.0) + pow(rb, 180.0) + pow(rc, 180.0) + pow(rd, 180.0)) / 5.0;
-                    float mid = (pow(r0, 28.0) + pow(ra, 28.0) + pow(rb, 28.0) + pow(rc, 28.0) + pow(rd, 28.0)) / 5.0;
-                    float halo = pow(r0, 5.0);
-                    float lobe = core * 96.0 + mid * 22.0 + halo * 0.32;
-                    directSpec += vec3(lobe * att);
-                }
+                // 单个大平面顶灯：漫反射 + 宽阔柔和的面光源镜面反射
+                vec3 toL = uL0 - vWorldPos;
+                float ld2 = dot(toL, toL);
+                vec3 L = toL * inversesqrt(max(ld2, 1e-6));
+                float att = 1.0 / (0.50 + 0.62 * ld2);
+                float ndl = max(dot(N, L), 0.0);
+                vec3 directDiff = vec3(ndl * att * 3.0);
+                float r0 = max(dot(R, L), 0.0);
+                // 大平面灯等效宽高光：小热核 + 宽柔中光斑 + 大范围掠射光晕
+                float core = pow(r0, 140.0);
+                float mid = pow(r0, 20.0);
+                float halo = pow(r0, 4.0);
+                vec3 directSpec = vec3((core * 85.0 + mid * 32.0 + halo * 0.55) * att);
 
                 float fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 4.5);
                 vec3 lightColor = uBallLight;
@@ -1594,8 +1556,6 @@ class PoolRenderer(
             uniform float uAlpha;
             uniform vec3 uCamPos;
             uniform vec3 uL0;
-            uniform vec3 uL1;
-            uniform vec3 uL2;
             uniform vec3 uLightColor;
             uniform float uSpec;
             uniform float uShininess;
@@ -1679,40 +1639,32 @@ class PoolRenderer(
                 vec3 V = normalize(uCamPos - vWorldPos);
                 float ndv = max(dot(N, V), 0.0);
 
-                vec3 L0 = uL0 - vWorldPos;
-                float d0sq = dot(L0, L0);
-                float d0 = sqrt(d0sq);
-                L0 /= max(d0, 0.0001);
-                float att0 = 1.0 / (0.55 + 0.68 * d0sq);
-
-                vec3 L1 = uL1 - vWorldPos;
-                float d1sq = dot(L1, L1);
-                float d1 = sqrt(d1sq);
-                L1 /= max(d1, 0.0001);
-                float att1 = 1.0 / (0.55 + 0.68 * d1sq);
-
-                vec3 L2 = uL2 - vWorldPos;
-                float d2sq = dot(L2, L2);
-                float d2 = sqrt(d2sq);
-                L2 /= max(d2, 0.0001);
-                float att2 = 1.0 / (0.55 + 0.68 * d2sq);
-
-                float ndl0 = max(dot(N, L0), 0.0);
-                float ndl1 = max(dot(N, L1), 0.0);
-                float ndl2 = max(dot(N, L2), 0.0);
-
-                float diff = ndl0 * att0 + ndl1 * att1 + ndl2 * att2;
-                float sp = (specAt(N, L0, V, uShininess) * att0
-                          + specAt(N, L1, V, uShininess) * att1
-                          + specAt(N, L2, V, uShininess) * att2) * uSpec * glossMul;
-                float spCoat = (specAt(N, L0, V, uShininess * 4.5) * att0
-                              + specAt(N, L1, V, uShininess * 4.5) * att1
-                              + specAt(N, L2, V, uShininess * 4.5) * att2) * uCoat * glossMul;
-                // 宽而柔的次级高光晕，模拟镜头辉光/清漆漫反射，让高光更有“照片感”
+                // 单个大平面顶灯（中心 uL0，1.32m×0.48m）：3×3 面积采样平均，得到宽阔柔和的光池
+                float diff = 0.0;
+                float spAcc = 0.0;
+                float spCoatAcc = 0.0;
+                float spSoftAcc = 0.0;
                 float softShin = max(uShininess * 0.24, 2.0);
-                float spSoft = (specAt(N, L0, V, softShin) * att0
-                              + specAt(N, L1, V, softShin) * att1
-                              + specAt(N, L2, V, softShin) * att2) * uCoat * glossMul * 0.16;
+                for (int ix = -1; ix <= 1; ix++) {
+                    for (int iz = -1; iz <= 1; iz++) {
+                        vec3 lp = uL0 + vec3(float(ix) * 0.66, 0.0, float(iz) * 0.24);
+                        vec3 Lw = lp - vWorldPos;
+                        float d2 = dot(Lw, Lw);
+                        vec3 L = Lw * inversesqrt(max(d2, 1e-6));
+                        float att = 1.0 / (0.55 + 0.68 * d2);
+                        float ndl = max(dot(N, L), 0.0);
+                        diff += ndl * att;
+                        spAcc += specAt(N, L, V, uShininess) * att;
+                        spCoatAcc += specAt(N, L, V, uShininess * 4.5) * att;
+                        spSoftAcc += specAt(N, L, V, softShin) * att;
+                    }
+                }
+                // 9 个采样点平均后乘 3（保持与旧三灯总光通量相近的曝光）
+                float wLight = 3.0 / 9.0;
+                diff *= wLight;
+                float sp = spAcc * wLight * uSpec * glossMul;
+                float spCoat = spCoatAcc * wLight * uCoat * glossMul;
+                float spSoft = spSoftAcc * wLight * uCoat * glossMul * 0.16;
 
                 // 半球环境光：顶部偏暖、底部偏冷暗
                 vec3 hemi = mix(vec3(0.045, 0.055, 0.072), vec3(0.175, 0.160, 0.135), N.y * 0.5 + 0.5);
