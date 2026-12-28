@@ -57,7 +57,7 @@ private data class StrikeInfo(
 class PoolViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val AIM_SWIPE_DEG = 150.0
-        const val AIM_FINE_STEP_DEG = 0.1
+        const val AIM_FINE_STEP_DEG = 0.03
     }
 
     private val store = PoolStore(app)
