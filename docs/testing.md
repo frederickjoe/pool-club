@@ -134,6 +134,16 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - **生涯战绩只统计人类**：根因是 `onShotResolved` 对所有出杆（包括 AI）调用 `career.withShot(lastPotted...)`，导致对手进球、犯规和出杆次数全部算进玩家生涯。现 `PoolMatch` 记录 `lastShotShooter`（随存档以缺省值兼容），`CareerStats.withShot(..., shooter)` 对非人类直接返回原值；单元测试在既有 `shotStatsAccumulatePotsAndFouls` 中补充 AI 出杆不改变战绩断言（仍 55 项全绿）。
 - **模拟器实测**：人类开球犯规（`fouls=1`）→ AI 获得自由球并打进 12 号球、连续出杆；读取 `poolball_prefs.career_stats_v1` 为 `totalShots=1, ballsPotted=0, fouls=1`，对手的 1 颗进球与后续出杆均未计入。
 
+## 4.7 音效重做（2026-12-28）
+
+- 旧音效（22050Hz）的问题：球碰球只用了少量低频正弦（930/1860/3170Hz）+ 衰减很快的噪声，听感干涩、像木棒敲击；撞库是 150/228/410Hz 低频噪声加一点点高频；落袋是 86/128Hz 超低频隆隆声 + 三个简单正弦，缺少袋兜空腔与回球道弹跳。
+- 新音效改为 44100Hz，由 `tools/gen_sounds.py` 用“带通冲击噪声 + 非谐阻尼模态群 + 极短早期反射”合成，并用频谱指标核对：
+  - `sfx_ball_hit` 频谱质心约 4.5kHz，2.5kHz 以上能量约 60%，-30dB 衰减约 38ms；
+  - `sfx_cue_strike` 质心约 0.68kHz，200~800Hz 约 73%、800~2500Hz 约 24%，衰减约 44ms；
+  - `sfx_cushion` 质心约 0.41kHz，200~800Hz 约 84%，仅 10% 在 200Hz 以下，衰减约 83ms；
+  - `sfx_pocket` 质心约 0.52kHz，200~800Hz 约 94%，含 0.04s 主闷响 + 6 次回球道碰撞 + 滚动尾音，总长 0.87s。
+- 模拟器安装新包后实际对局触发击球、球碰球、撞库、落袋，`logcat` 无 `SoundPool` / `AudioTrack` 错误；模拟器 `-no-audio` 无法验证听感，最终听感以真机扬声器/耳机为准。
+
 ## 5. 真机补充建议（有真机时）
 
 - 在 1080p/2K 真机上检查帧率与首帧耗时（SwiftShader 模拟器不代表真机 GPU 性能；真机首帧应远快于 3 s）。
@@ -145,5 +155,5 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 ## 6. 当前环境已知现象
 
 - SwiftShader 初始化期（约 3 秒）内截图会捕捉到加载占位页而非黑屏；等待首帧即可。
-- 模拟器禁用了音频输出（`-no-audio`），音效只验证了 `SoundPool` 加载与调用无异常，实际听感需真机确认。
+- 模拟器禁用了音频输出（`-no-audio`），音效侧已完成录音文件频谱核对与 `SoundPool` 加载/调用验证，实际听感需真机确认。
 - 当前模拟器没有硬件虚拟化 GPU，3D 截图的实时帧率低于真机；逻辑与渲染结果不受影响。

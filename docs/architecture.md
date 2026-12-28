@@ -135,4 +135,10 @@ app/src/main/java/com/hfq/poolball/
 
 ## 音效资源
 
-`tools/gen_sounds.py` 用 numpy 合成 7 个 16-bit 单声道 22050Hz WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_pocket / sfx_win / sfx_lose / sfx_ui_click`，放在 `res/raw/`。重新生成：`python3 tools/gen_sounds.py`。
+`tools/gen_sounds.py` 用 numpy 合成 7 个 16-bit 单声道 **44100Hz** WAV：`sfx_ball_hit / sfx_cue_strike / sfx_cushion / sfx_pocket / sfx_win / sfx_lose / sfx_ui_click`，放在 `res/raw/`。重新生成：`python3 tools/gen_sounds.py`。
+
+球类音效采用“带通噪声瞬态 + 非谐指数衰减模态群（主峰+轻微失谐副峰）+ 多抽头早期反射”合成，避免纯正弦敲击的木棒感：
+- `sfx_ball_hit`：极短宽带噪声瞬态（2.2k~11.5kHz）+ 1.4k~9.8kHz 密集非谐模态，能量集中在 2.5k~8kHz，衰减约 38ms（-30dB），模拟酚醛树脂球清脆“咔嗒”。
+- `sfx_cue_strike`：较弱高频 + 310~3300Hz 模态，衰减约 44ms，皮头撞球较软的“笃/啪”。
+- `sfx_cushion`：250~2000Hz 压陷噪声 + 205~1350Hz 模态，能量集中在 200~800Hz，衰减约 83ms，橡胶库边闷实“砰”声。
+- `sfx_pocket`：0ms 袋口衬垫轻碰 → 38ms 袋兜/回球道主力闷响 → 115/178/246/326/420/530ms 六次渐弱弹跳碰撞 + 90~620Hz 滚动沙沙声，总长约 0.87s。
