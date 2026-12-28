@@ -391,7 +391,7 @@ object PoolMeshes {
         return mb.build()
     }
 
-    /** 四条库边（带坡度与端面，靠袋口端做斜切角），UV 按世界米换算，与台呢绒布纹理同密度。 */
+    /** 四条库边（带坡度与端面，靠袋口端按真实球台做斜切角），UV 按世界米换算，与台呢绒布纹理同密度。 */
     fun cushions(): MeshData {
         val mb = MeshBuilder()
         val dyT = PoolSpec.CUSHION_BACK_TOP - PoolSpec.CUSHION_NOSE_TOP
@@ -399,45 +399,39 @@ object PoolMeshes {
         val cornerCut = PoolSpec.POCKET_CORNER_X - PoolSpec.HOLE_R
         val sideGap = 0.062
         val endCut = PoolSpec.POCKET_SIDE_Z - PoolSpec.HOLE_R
-        val jawBevel = 0.034 // 库边到袋口的斜切角长度（外沿向远离袋口方向退让）
+        val cornerJawBevel = 0.034 // 角袋斜切角：外沿朝台角方向收，切口从桌边向桌内张开
+        val sideJawBevel = 0.012   // 中袋斜切角：保持袋口宽度仍大于球径
         val K = (1.0 / 1.27).toFloat()
         val frontArc = PoolSpec.CUSHION_NOSE_TOP.toFloat()
         val slopeArc = kotlin.math.sqrt(cw * cw + dyT * dyT).toFloat()
         val vNose = frontArc * K
         val vBack = (frontArc + slopeArc) * K
 
-        fun addSideCushion(sign: Double, x0: Double, x1: Double) {
+        fun addSideCushion(sign: Double, x0: Double, x1: Double, bevel0: Double, bevel1: Double) {
             val inner = sign * PoolSpec.PLAY_W
             val outer = sign * PoolSpec.VIS_W
             val frontN = floatArrayOf(0f, 0f, (-sign).toFloat())
             val topN = floatArrayOf(0f, cw.toFloat(), (-sign * dyT).toFloat())
             val dir = if (x1 >= x0) 1.0 else -1.0
-            // 靠袋口端：内鼻保持原切点，外沿按斜切角后退，形成真实球台袋口喇叭口
+            // 朝袋口方向：x0 端（靠近负向袋口）外沿 x 减小，x1 端外沿 x 增大
             val x0Inner = x0
-            val x0Outer = x0 + dir * jawBevel
+            val x0Outer = x0 - dir * bevel0
             val x1Inner = x1
-            val x1Outer = x1 - dir * jawBevel
-            fun xAt(endInner: Double, endOuter: Double, z: Double): Double {
-                val t = ((kotlin.math.abs(z) - PoolSpec.PLAY_W) / (PoolSpec.VIS_W - PoolSpec.PLAY_W)).coerceIn(0.0, 1.0)
-                return endInner + (endOuter - endInner) * t
-            }
+            val x1Outer = x1 + dir * bevel1
             fun vert(x: Double, y: Double, z: Double, n: FloatArray, u: Float, vv: Float): Int =
                 mb.addVertex(x.toFloat(), y.toFloat(), z.toFloat(), n[0], n[1], n[2], u, vv)
             val len = kotlin.math.abs(x1 - x0).toFloat()
             val u1 = len * K
-            // 正面（朝向台内，z=inner，不随斜切变化）
             val f0 = vert(x0Inner, 0.0, inner, frontN, 0f, 0f)
             val f1 = vert(x0Inner, PoolSpec.CUSHION_NOSE_TOP, inner, frontN, 0f, vNose)
             val f2 = vert(x1Inner, PoolSpec.CUSHION_NOSE_TOP, inner, frontN, u1, vNose)
             val f3 = vert(x1Inner, 0.0, inner, frontN, u1, 0f)
             mb.addQuad(f0, f1, f2, f3)
-            // 顶面（斜坡，靠袋口侧端边随 z 从鼻线到后沿斜切）
             val t0 = vert(x0Inner, PoolSpec.CUSHION_NOSE_TOP, inner, topN, 0f, vNose)
             val t1 = vert(x0Outer, PoolSpec.CUSHION_BACK_TOP, outer, topN, 0f, vBack)
             val t2 = vert(x1Outer, PoolSpec.CUSHION_BACK_TOP, outer, topN, u1, vBack)
             val t3 = vert(x1Inner, PoolSpec.CUSHION_NOSE_TOP, inner, topN, u1, vNose)
             mb.addQuad(t0, t1, t2, t3)
-            // 两端斜切封口
             val capU = cw.toFloat() * K
             for ((endInner, endOuter, nx) in listOf(
                 Triple(x0Inner, x0Outer, -dir.toFloat()),
@@ -459,9 +453,9 @@ object PoolMeshes {
             val topN = floatArrayOf((-sign * dyT).toFloat(), cw.toFloat(), 0f)
             val dir = if (z1 >= z0) 1.0 else -1.0
             val z0Inner = z0
-            val z0Outer = z0 + dir * jawBevel
+            val z0Outer = z0 - dir * cornerJawBevel
             val z1Inner = z1
-            val z1Outer = z1 - dir * jawBevel
+            val z1Outer = z1 + dir * cornerJawBevel
             fun vert(x: Double, y: Double, z: Double, n: FloatArray, u: Float, vv: Float): Int =
                 mb.addVertex(x.toFloat(), y.toFloat(), z.toFloat(), n[0], n[1], n[2], u, vv)
             val len = kotlin.math.abs(z1 - z0).toFloat()
@@ -491,9 +485,70 @@ object PoolMeshes {
         }
 
         for (sign in doubleArrayOf(1.0, -1.0)) {
-            addSideCushion(sign, -cornerCut, -sideGap)
-            addSideCushion(sign, sideGap, cornerCut)
+            addSideCushion(sign, -cornerCut, -sideGap, cornerJawBevel, sideJawBevel)
+            addSideCushion(sign, sideGap, cornerCut, sideJawBevel, cornerJawBevel)
             addEndCushion(sign, -endCut, endCut)
+        }
+        return mb.build()
+    }
+
+    /**
+     * 库边靠袋口端的内鼻圆角包布（12 个圆头软包），柔化库边与袋口斜切面的锐利转角，
+     * 模拟真实球台库边在袋口处的圆润包布收口。
+     */
+    fun cushionNosesMesh(): MeshData {
+        val mb = MeshBuilder()
+        val r = 0.0068f
+        val top = PoolSpec.CUSHION_NOSE_TOP.toFloat()
+        val K = (1.0 / 1.27).toFloat()
+        val cornerCut = (PoolSpec.POCKET_CORNER_X - PoolSpec.HOLE_R).toFloat()
+        val sideGap = 0.062f
+        val endCut = (PoolSpec.POCKET_SIDE_Z - PoolSpec.HOLE_R).toFloat()
+        val playW = PoolSpec.PLAY_W.toFloat()
+        val playL = PoolSpec.PLAY_L.toFloat()
+        val points = ArrayList<Pair<Float, Float>>()
+        for (sz in intArrayOf(-1, 1)) {
+            val z = playW * sz
+            for (sx in intArrayOf(-1, 1)) {
+                points.add((cornerCut * sx) to z)
+                points.add((sideGap * sx) to z)
+            }
+        }
+        for (sx in intArrayOf(-1, 1)) {
+            val x = playL * sx
+            for (sz in intArrayOf(-1, 1)) points.add(x to (endCut * sz))
+        }
+        val segs = 12
+        // 圆头剖面： (径向比例, 高度)
+        val profile = listOf(
+            1.00f to 0.0f,
+            1.00f to (top - 0.0045f),
+            0.86f to (top - 0.0015f),
+            0.55f to (top + 0.0002f),
+            0.00f to (top + 0.0005f),
+        )
+        for ((cx, cz) in points) {
+            val ringVerts = Array(profile.size) { IntArray(segs) }
+            for (j in profile.indices) {
+                val rr = r * profile[j].first
+                val yy = profile[j].second
+                for (i in 0 until segs) {
+                    val a = 2.0 * PI * i / segs
+                    val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
+                    val x = cx + rr * ca; val z = cz + rr * sa
+                    // 顶部收口时法线偏上
+                    val ny = if (j >= 3) 0.85f else 0.0f
+                    val nr = kotlin.math.sqrt((1f - ny * ny).coerceAtLeast(0f))
+                    ringVerts[j][i] = mb.addVertex(x, yy, z, nr * ca, ny, nr * sa,
+                        (x + z) * K, yy * K)
+                }
+            }
+            for (j in 0 until profile.size - 1) {
+                for (i in 0 until segs) {
+                    val i2 = (i + 1) % segs
+                    mb.addQuad(ringVerts[j][i], ringVerts[j][i2], ringVerts[j + 1][i2], ringVerts[j + 1][i])
+                }
+            }
         }
         return mb.build()
     }
@@ -524,53 +579,73 @@ object PoolMeshes {
         return out
     }
 
-    /**
-     * 六个袋口的异形黑色开口覆盖网格（世界坐标，略高于木框顶面 0.060，避免被实体网格切断）：
-     * 角袋为朝台角方向拉长的圆角水滴/五边形，中袋为圆角椭圆槽；唇口尺寸严格收在库边斜切角内侧，
-     * 使库边到袋口的斜切面完整露出。木框/台呢本体保持完整网格，因此洞口周围木纹/绒布纹理连续。
-     */
-    fun pocketHolesMesh(expand: Float = 1f, y: Float = 0.0610f): MeshData {
-        val mb = MeshBuilder()
-        // 收小到真实袋口尺度（约 1.5~2 颗球宽）：角袋朝外拉长的圆角水滴，中袋圆角椭圆槽
-        // 角袋参考真实照片：朝台内收窄的圆角水滴/三角袋口，外角圆润展开
-        val cornerCtrl = listOf(
-            -0.056f to 0.000f, -0.050f to 0.020f, -0.036f to 0.036f, -0.008f to 0.050f,
-            0.030f to 0.058f, 0.070f to 0.056f, 0.096f to 0.038f, 0.108f to 0.000f,
-            0.096f to -0.038f, 0.070f to -0.056f, 0.030f to -0.058f, -0.008f to -0.050f,
-            -0.036f to -0.036f, -0.050f to -0.020f,
-        )
-        // 中袋：圆角椭圆槽，宽度贴近真实中袋口（约 2 颗球）
-        val sideCtrl = listOf(
-            -0.058f to 0.000f, -0.052f to 0.024f, -0.038f to 0.046f, -0.008f to 0.058f,
-            0.026f to 0.062f, 0.056f to 0.054f, 0.076f to 0.030f, 0.082f to 0.000f,
-            0.076f to -0.030f, 0.056f to -0.054f, 0.026f to -0.062f, -0.008f to -0.058f,
-            -0.038f to -0.046f, -0.052f to -0.024f,
-        )
-        val cornerLocal = catmullRomClosed(cornerCtrl, 8).map { (s, t) -> s * expand to t * expand }
-        val sideLocal = catmullRomClosed(sideCtrl, 8).map { (s, t) -> s * expand to t * expand }
+    private fun cornerLocalShape(): List<Pair<Float, Float>> = catmullRomClosed(listOf(
+        -0.048f to 0.000f, -0.040f to 0.026f, -0.018f to 0.042f, 0.020f to 0.052f,
+        0.058f to 0.050f, 0.088f to 0.032f, 0.102f to 0.000f,
+        0.088f to -0.032f, 0.058f to -0.050f, 0.020f to -0.052f,
+        -0.018f to -0.042f, -0.040f to -0.026f,
+    ), 8)
+
+    private fun sideLocalShape(): List<Pair<Float, Float>> = catmullRomClosed(listOf(
+        -0.050f to 0.000f, -0.044f to 0.030f, -0.022f to 0.050f, 0.015f to 0.058f,
+        0.048f to 0.054f, 0.072f to 0.038f, 0.084f to 0.000f,
+        0.072f to -0.038f, 0.048f to -0.054f, 0.015f to -0.058f,
+        -0.022f to -0.050f, -0.044f to -0.030f,
+    ), 8)
+
+    private fun outwardNormals(pts: List<Pair<Float, Float>>): List<Pair<Float, Float>> {
+        val n = pts.size
+        var area = 0f
+        for (i in 0 until n) {
+            val a = pts[i]; val b = pts[(i + 1) % n]
+            area += a.first * b.second - b.first * a.second
+        }
+        val ccw = area > 0f
+        return List(n) { i ->
+            val prev = pts[(i - 1 + n) % n]; val next = pts[(i + 1) % n]
+            var tx = next.first - prev.first; var ty = next.second - prev.second
+            val l = kotlin.math.sqrt(tx * tx + ty * ty).coerceAtLeast(1e-6f)
+            tx /= l; ty /= l
+            if (ccw) (ty to -tx) else (-ty to tx)
+        }
+    }
+
+    private data class PocketFrame(
+        val cx: Float, val cz: Float, val dx: Float, val dz: Float,
+        val local: List<Pair<Float, Float>>, val world: List<Pair<Float, Float>>,
+    )
+
+    private fun pocketFrames(): List<PocketFrame> {
+        val corner = cornerLocalShape()
+        val side = sideLocalShape()
         val invSqrt2 = 0.70710678f
-        for (p in PoolSpec.pockets) {
-            val cx = p.x.toFloat()
-            val cz = p.z.toFloat()
-            val dx: Float; val dz: Float
-            val local: List<Pair<Float, Float>>
+        return PoolSpec.pockets.map { p ->
+            val cx = p.x.toFloat(); val cz = p.z.toFloat()
+            val dx: Float; val dz: Float; val local: List<Pair<Float, Float>>
             if (p.corner) {
                 val sx = if (cx >= 0f) 1f else -1f
                 val sz = if (cz >= 0f) 1f else -1f
                 dx = sx * invSqrt2; dz = sz * invSqrt2
-                local = cornerLocal
+                local = corner
             } else {
                 dx = 0f; dz = if (cz >= 0f) 1f else -1f
-                local = sideLocal
+                local = side
             }
-            val lx = -dz
-            val lz = dx
-            val center = mb.addVertex(cx, y, cz, 0f, 1f, 0f, 0.5f, 0.5f)
-            val ring = IntArray(local.size)
-            for (i in local.indices) {
-                val (s, t) = local[i]
-                val x = cx + s * dx + t * lx
-                val z = cz + s * dz + t * lz
+            val lx = -dz; val lz = dx
+            val world = local.map { (s, t) -> (cx + s * dx + t * lx) to (cz + s * dz + t * lz) }
+            PocketFrame(cx, cz, dx, dz, local, world)
+        }
+    }
+
+    /** 六个袋口的异形黑色开口覆盖网格（世界坐标，略高于木框顶面），内部使用袋兜纹理。 */
+    fun pocketHolesMesh(y: Float = 0.0610f): MeshData {
+        val mb = MeshBuilder()
+        for (f in pocketFrames()) {
+            val center = mb.addVertex(f.cx, y, f.cz, 0f, 1f, 0f, 0.5f, 0.5f)
+            val ring = IntArray(f.local.size)
+            for (i in f.local.indices) {
+                val (s, t) = f.local[i]
+                val (x, z) = f.world[i]
                 ring[i] = mb.addVertex(x, y, z, 0f, 1f, 0f, 0.5f + s * 4.2f, 0.5f + t * 4.2f)
             }
             for (i in ring.indices) mb.addTri(center, ring[i], ring[(i + 1) % ring.size])
@@ -578,5 +653,67 @@ object PoolMeshes {
         return mb.build()
     }
 
+    /** 六个袋口的顺滑皮革圆唇/包边（沿异形开口整圈扫掠的圆角截面），修饰洞口边缘，替代生硬黑贴片。 */
+    fun pocketLipsMesh(): MeshData {
+        val mb = MeshBuilder()
+        val profile = listOf(
+            -0.0035f to 0.0008f,
+            -0.0015f to 0.0045f,
+            0.0038f to 0.0064f,
+            0.0088f to 0.0046f,
+            0.0125f to 0.0008f,
+        )
+        val yBase = 0.0611f
+        for (f in pocketFrames()) {
+            val n = f.local.size
+            val localNormals = outwardNormals(f.local)
+            val lx = -f.dz; val lz = f.dx
+            val arc = FloatArray(n + 1)
+            for (i in 0 until n) {
+                val a = f.local[i]; val b = f.local[(i + 1) % n]
+                arc[i + 1] = arc[i] + kotlin.math.hypot((b.first - a.first).toDouble(), (b.second - a.second).toDouble()).toFloat()
+            }
+            val totalArc = arc[n].coerceAtLeast(1e-4f)
+            val uTiles = kotlin.math.max(1f, Math.round(totalArc * 5f).toFloat())
+            val profArc = FloatArray(profile.size)
+            for (j in 1 until profile.size) {
+                val dr = profile[j].first - profile[j - 1].first
+                val dh = profile[j].second - profile[j - 1].second
+                profArc[j] = profArc[j - 1] + kotlin.math.hypot(dr.toDouble(), dh.toDouble()).toFloat()
+            }
+            val ringVerts = Array(profile.size) { IntArray(n) }
+            for (j in profile.indices) {
+                val dhdr = when {
+                    j == 0 -> (profile[1].second - profile[0].second) / (profile[1].first - profile[0].first)
+                    j == profile.lastIndex -> (profile[j].second - profile[j - 1].second) / (profile[j].first - profile[j - 1].first)
+                    else -> (profile[j + 1].second - profile[j - 1].second) / (profile[j + 1].first - profile[j - 1].first)
+                }
+                for (i in 0 until n) {
+                    val base = f.local[i]; val nrm = localNormals[i]
+                    val r = profile[j].first
+                    val s = base.first + nrm.first * r
+                    val t = base.second + nrm.second * r
+                    val x = f.cx + s * f.dx + t * lx
+                    val z = f.cz + s * f.dz + t * lz
+                    val y = yBase + profile[j].second
+                    val rwx = nrm.first * f.dx + nrm.second * lx
+                    val rwz = nrm.first * f.dz + nrm.second * lz
+                    var nx = -dhdr * rwx; var nz = -dhdr * rwz
+                    val inv = 1f / kotlin.math.sqrt(nx * nx + 1f + nz * nz)
+                    nx *= inv; nz *= inv; val ny = inv
+                    val u = arc[i] / totalArc * uTiles
+                    val v = profArc[j] * 5f
+                    ringVerts[j][i] = mb.addVertex(x, y, z, nx, ny, nz, u, v)
+                }
+            }
+            for (j in 0 until profile.size - 1) {
+                for (i in 0 until n) {
+                    val i2 = (i + 1) % n
+                    mb.addQuad(ringVerts[j][i], ringVerts[j][i2], ringVerts[j + 1][i2], ringVerts[j + 1][i])
+                }
+            }
+        }
+        return mb.build()
+    }
 
 }

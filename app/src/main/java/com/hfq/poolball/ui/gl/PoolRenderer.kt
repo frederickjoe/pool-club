@@ -220,10 +220,12 @@ class PoolRenderer(
     private lateinit var vignetteProg: GlProgram
 
     private lateinit var sphere: GlMesh
+    private lateinit var pocketLips: GlMesh
     private lateinit var pocketHoles: GlMesh
     private lateinit var plane: GlMesh
     private lateinit var disc: GlMesh
     private lateinit var cushions: GlMesh
+    private lateinit var cushionNoses: GlMesh
     private lateinit var cubeDeck: GlMesh
     private lateinit var cubeApronLong: GlMesh
     private lateinit var cubeApronEnd: GlMesh
@@ -304,10 +306,12 @@ class PoolRenderer(
         vignetteProg = GlProgram.compile(VIGNETTE_VERTEX, VIGNETTE_FRAGMENT, "vignette", emptyList())
 
         sphere = uploadMesh(PoolMeshes.sphere(64, 44))
-        pocketHoles = uploadMesh(PoolMeshes.pocketHolesMesh(expand = 1f, y = 0.0611f))
+        pocketLips = uploadMesh(PoolMeshes.pocketLipsMesh())
+        pocketHoles = uploadMesh(PoolMeshes.pocketHolesMesh(y = 0.0610f))
         plane = uploadMesh(PoolMeshes.plane(1f, 1f))
         disc = uploadMesh(PoolMeshes.disc())
         cushions = uploadMesh(PoolMeshes.cushions())
+        cushionNoses = uploadMesh(PoolMeshes.cushionNosesMesh())
 
         val visL = PoolSpec.VIS_L.toFloat()
         val visW = PoolSpec.VIS_W.toFloat()
@@ -640,6 +644,11 @@ class PoolRenderer(
             spec = 0.032f, shininess = 10f, env = 0.025f,
             normalTex = texFeltN, bump = 0.42f, nrmScaleU = 8f, nrmScaleV = 8f,
             sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)
+        // 袋口处的圆头包布收口，柔化库边斜切面转角
+        drawMesh(cushionNoses, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
+            spec = 0.032f, shininess = 10f, env = 0.025f,
+            normalTex = texFeltN, bump = 0.42f, nrmScaleU = 8f, nrmScaleV = 8f,
+            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)
     }
 
     /**
@@ -726,11 +735,15 @@ class PoolRenderer(
     }
 
     private fun drawPocketsAndSights() {
-        // 异形袋口内部：极暗的袋兜底色 + 很淡的菱形网篮暗纹，避免纯黑贴纸感；
-        // 木框/台呢网格不被切割，洞口周围木纹和绒布保持完整，仅库边斜切角露出袋口形状。
+        // 异形袋口内部：极暗袋兜底色 + 很淡的菱形网篮暗纹
         drawMesh(pocketHoles, GlMath.identity(), tex = texPocketInner, useTex = true,
-            tintR = 0.95f, tintG = 0.88f, tintB = 0.80f,
+            tintR = 0.95f, tintG = 0.88f, tintB = 0.78f,
             spec = 0.08f, shininess = 16f, env = 0.06f)
+        // 顺滑的深棕皮革袋口圆唇，沿异形洞口整圈包边，提升立体感与完成度
+        drawMesh(pocketLips, GlMath.identity(), tex = texLeather, useTex = true,
+            tintR = 0.58f, tintG = 0.40f, tintB = 0.26f,
+            spec = 0.58f, shininess = 28f, env = 0.42f, coat = 0.34f,
+            rimR = 0.45f, rimG = 0.32f, rimB = 0.20f, rim = 0.06f)
         // 木框上的珍珠贝菱形瞄点
         val rot45 = GlMath.rotationY((45.0 * Math.PI / 180.0).toFloat())
         val diamondY = PoolSpec.RAIL_TOP.toFloat() + 0.0004f
