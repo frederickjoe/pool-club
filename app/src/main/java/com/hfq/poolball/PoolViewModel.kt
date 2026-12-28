@@ -55,6 +55,10 @@ private data class StrikeInfo(
  * AI 后台推演、音效、自动存档与生涯统计。离开 Activity 重建时仍保留整局状态。
  */
 class PoolViewModel(app: Application) : AndroidViewModel(app) {
+    private companion object {
+        const val AIM_SWIPE_DEG = 150.0
+    }
+
     private val store = PoolStore(app)
     private val sfx = SoundFx(app)
 
@@ -271,24 +275,26 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         nearestTargetAngle(m)?.let { aimAngleRad = it }
     }
 
-    /** 单指在台面拖动/点击：母球朝触点方向瞄准。 */
-    fun aimAtTable(worldX: Float, worldZ: Float) {
+    /**
+     * 单指滑动屏幕旋转球杆方向：dxFraction 为水平位移 / 屏幕宽度。
+     * 整屏宽度约旋转 [AIM_SWIPE_DEG] 度，采用相对增量而非绝对落点。
+     */
+    fun rotateAimBySwipe(dxFraction: Float) {
         val m = match ?: return
         if (screen != AppScreen.GAME || m.phase != Phase.AIM || m.currentPlayer != Players.HUMAN) return
-        val cue = m.world.cue()
-        if (cue.pocketed) return
-        val dx = worldX - cue.x.toFloat()
-        val dz = worldZ - cue.z.toFloat()
-        if (hypot(dx, dz) < 0.055f) return // 太靠近母球，避免角度乱跳
-        aimAngleRad = atan2(dz.toDouble(), dx.toDouble())
+        if (m.world.cue().pocketed) return
+        if (dxFraction == 0f) return
+        aimAngleRad = normalizeAngle(aimAngleRad + dxFraction * Math.toRadians(AIM_SWIPE_DEG))
         publish()
     }
 
-    /** 微调瞄准：负数为向左（-Z 方向），正数为向右。 */
+    private fun normalizeAngle(a: Double): Double = atan2(sin(a), cos(a))
+
+    /** 微调瞄准：负数为向左，正数为向右。 */
     fun nudgeAim(deltaDeg: Double) {
         val m = match ?: return
         if (screen != AppScreen.GAME || m.phase != Phase.AIM || m.currentPlayer != Players.HUMAN) return
-        aimAngleRad += Math.toRadians(deltaDeg)
+        aimAngleRad = normalizeAngle(aimAngleRad + Math.toRadians(deltaDeg))
         publish()
     }
 

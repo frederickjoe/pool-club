@@ -16,6 +16,10 @@
     <string name="cd_aim_left">向左微调瞄准</string>
     <string name="cd_aim_right">向右微调瞄准</string>
     <string name="cd_language">选择语言</string>
+    <string name="cd_first_person">切换到第一人称视角</string>
+    <string name="cd_third_person">切换到第三人称视角</string>
+    <string name="view_mode_fp_short">1P</string>
+    <string name="view_mode_tp_short">3P</string>
 
     <!-- home -->
     <string name="home_badge">离线 · 真实物理</string>
@@ -62,7 +66,7 @@
     <string name="rules_goal_title">获胜目标</string>
     <string name="rules_goal_body">双方共用 15 颗目标球和 1 颗母球。先将己方球组（全色 1–7 或花色 9–15）的 7 颗球全部合法打进，再合法打进 8 号球的一方获胜。\n\n开球后球台处于开放状态，之后第一杆合法打进的非 8 号球决定你的球组。</string>
     <string name="rules_controls_title">操作方式</string>
-    <string name="rules_controls_body">• 单指在台面拖动瞄准：母球朝你触碰的台面位置击出。\n• 拖动力度条、在母球旋转盘上点选击球点，然后点击「击球」。\n• 双指拖动旋转视角，双指捏合缩放；右上角按钮可重置视角。\n• 自由球：拖动台面上的半透明母球到合法位置，再点击确认放置。\n• 用击球按钮左侧的 − / + 按钮微调瞄准方向。</string>
+    <string name="rules_controls_body">• 单指在屏幕上滑动控制球杆方向转动（相对旋转，不再使用固定落点）。\n• 上下滑动右侧竖向力度条控制力度，在母球旋转盘上点选击球点，然后点击「击球」。\n• 点击顶部的 1P/3P 按钮切换第三人称/第一人称视角；第一人称下镜头方向与球杆方向保持一致。\n• 第三人称下双指拖动旋转视角、双指捏合缩放；右上角按钮可重置视角。\n• 自由球：拖动台面上的半透明母球到合法位置，再点击确认放置。\n• 用底部的 − / + 按钮微调瞄准方向。</string>
     <string name="rules_fouls_title">犯规与自由球</string>
     <string name="rules_fouls_body">击球后必须有球落袋，或有任意球碰到库边，否则犯规。常见犯规：\n• 母球落袋（摔袋）\n• 空杆或先碰到非目标球\n• 碰球后无球撞库且无球落袋\n• 开球无效（没有进球且撞库的目标球不足 4 颗）\n\n犯规后对手获得全台自由球。提前打进 8 号球、将 8 号球与己方最后一颗球同杆打进，或在犯规时打进 8 号球，均判负。开球时 8 号球落袋会重新摆放，不判负。</string>
     <string name="rules_spin_title">旋转与物理</string>
@@ -107,7 +111,7 @@
     <string name="ctrl_place_hint">拖动母球到台面合适位置，再确认放置</string>
     <string name="ctrl_place_hint_kitchen">开球：母球需放在开球线后方</string>
     <string name="ctrl_place_invalid">位置不可放置：请避开袋口和其他球</string>
-    <string name="ctrl_aim_hint">在台面拖动瞄准 · 双指旋转视角</string>
+    <string name="ctrl_aim_hint">单指滑动屏幕旋转方向 · 双指调整视角</string>
     <string name="ctrl_aim_hint_illegal">当前线路先碰到的不是合法目标球</string>
     <string name="ctrl_target_label">目标：%1$s</string>
     <string name="ctrl_target_any">任意目标球</string>

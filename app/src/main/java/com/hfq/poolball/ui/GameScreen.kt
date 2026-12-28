@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
     val game = ui.game ?: return
     val camera = remember { CameraController() }
+    val firstPerson by camera.firstPersonState
 
     var showMenu by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
@@ -88,10 +89,14 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
         Pool3DView(
             game = game,
             camera = camera,
+            onAimDrag = { dxFraction ->
+                if (game.phase == Phase.AIM && game.currentPlayer == Players.HUMAN) {
+                    vm.rotateAimBySwipe(dxFraction)
+                }
+            },
             onTablePoint = { x, z ->
-                when {
-                    game.phase == Phase.AIM && game.currentPlayer == Players.HUMAN -> vm.aimAtTable(x, z)
-                    game.phase == Phase.PLACE_CUE && game.currentPlayer == Players.HUMAN -> vm.placeAtTable(x, z)
+                if (game.phase == Phase.PLACE_CUE && game.currentPlayer == Players.HUMAN) {
+                    vm.placeAtTable(x, z)
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -106,8 +111,13 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
         ) {
             TopBar(
                 game = game,
+                firstPerson = firstPerson,
                 onHome = {
                     if (game.phase == Phase.GAME_OVER) vm.leaveToHome() else showLeaveConfirm = true
+                },
+                onToggleView = {
+                    vm.playClick()
+                    camera.toggleFirstPerson()
                 },
                 onResetCamera = { camera.resetAnimated() },
                 onMenu = { showMenu = true },
@@ -124,18 +134,31 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
                 onHome = { vm.leaveToHome() },
             )
         } else {
+            // 右侧竖向力度滑杆：只在人类瞄准阶段出现，贴着右边缘，不占用底部视觉区域
+            if (game.phase == Phase.AIM && game.currentPlayer == Players.HUMAN) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 2.dp, bottom = 116.dp),
+                ) {
+                    VerticalPowerControl(
+                        value = game.power,
+                        onValueChange = vm::setPower,
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
             ) {
                 ControlPanel(
                     game = game,
                     onAimLeft = { vm.nudgeAim(-0.3) },
                     onAimRight = { vm.nudgeAim(0.3) },
-                    onPower = vm::setPower,
                     onSpin = { s, t -> vm.setSpin(s, t) },
                     onShoot = { vm.shoot() },
                     onConfirmPlacement = { vm.confirmPlacement() },
@@ -200,6 +223,7 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
 private fun Pool3DView(
     game: GameUi,
     camera: CameraController,
+    onAimDrag: (Float) -> Unit,
     onTablePoint: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -207,10 +231,12 @@ private fun Pool3DView(
     val glView = remember(context, camera) { PoolGLView(context, camera) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestTablePoint by rememberUpdatedState(onTablePoint)
+    val latestAimDrag by rememberUpdatedState(onAimDrag)
     var glReady by remember(glView) { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, glView) {
         glView.onTablePoint = { x, z -> latestTablePoint(x, z) }
+        glView.onAimDrag = { dx -> latestAimDrag(dx) }
         glView.onFirstFrame = { glReady = true }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -223,6 +249,7 @@ private fun Pool3DView(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             glView.onTablePoint = null
+            glView.onAimDrag = null
             glView.onFirstFrame = null
             glView.onPause()
         }
@@ -233,6 +260,7 @@ private fun Pool3DView(
             factory = { glView },
             update = { view ->
                 view.onTablePoint = { x, z -> latestTablePoint(x, z) }
+                view.onAimDrag = { dx -> latestAimDrag(dx) }
                 view.updateSnapshot(game.toGlSnapshot())
             },
             modifier = Modifier.fillMaxSize(),

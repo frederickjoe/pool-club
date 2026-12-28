@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -58,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +80,9 @@ import kotlin.math.roundToInt
 @Composable
 fun TopBar(
     game: GameUi,
+    firstPerson: Boolean,
     onHome: () -> Unit,
+    onToggleView: () -> Unit,
     onResetCamera: () -> Unit,
     onMenu: () -> Unit,
 ) {
@@ -91,6 +95,8 @@ fun TopBar(
             TurnPill(game)
         }
         Spacer(Modifier.width(8.dp))
+        ViewModeButton(firstPerson = firstPerson, onToggle = onToggleView)
+        Spacer(Modifier.width(6.dp))
         GlassIconButton(onClick = onResetCamera, contentDescription = stringResource(R.string.cd_reset_camera)) {
             Icon(Icons.Default.Refresh, contentDescription = null, tint = PoolColors.Gold, modifier = Modifier.size(20.dp))
         }
@@ -98,6 +104,33 @@ fun TopBar(
         GlassIconButton(onClick = onMenu, contentDescription = stringResource(R.string.cd_menu)) {
             Icon(Icons.Default.Menu, contentDescription = null, tint = PoolColors.Gold, modifier = Modifier.size(20.dp))
         }
+    }
+}
+
+/** 第一人称 / 第三人称视角切换按钮：显示当前模式（1P / 3P），点击切换。 */
+@Composable
+private fun ViewModeButton(firstPerson: Boolean, onToggle: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    val desc = stringResource(if (firstPerson) R.string.cd_third_person else R.string.cd_first_person)
+    val label = stringResource(if (firstPerson) R.string.view_mode_fp_short else R.string.view_mode_tp_short)
+    Box(
+        modifier = Modifier
+            .width(48.dp)
+            .height(42.dp)
+            .clip(shape)
+            .background(if (firstPerson) Color(0xCC1B4A37) else Color(0xB30B1F17))
+            .border(1.dp, if (firstPerson) PoolColors.Gold.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.10f), shape)
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (firstPerson) PoolColors.GoldBright else PoolColors.Gold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+        )
     }
 }
 
@@ -346,185 +379,187 @@ private fun PulsingDots(color: Color) {
     }
 }
 
-// ---------------------------------------------------------------- 底部控制面板
+// ---------------------------------------------------------------- 浮动操作区（无背景面板）
+
+/** 浮在台呢/球台之上的文字阴影，去掉大面板底色后仍保证可读性。 */
+private val FloatingShadow = Shadow(Color.Black.copy(alpha = 0.90f), Offset(0f, 1.5f), 4f)
+private val FloatingTextStyle = TextStyle(shadow = FloatingShadow)
 
 @Composable
 fun ControlPanel(
     game: GameUi,
     onAimLeft: () -> Unit,
     onAimRight: () -> Unit,
-    onPower: (Float) -> Unit,
     onSpin: (Float, Float) -> Unit,
     onShoot: () -> Unit,
     onConfirmPlacement: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(26.dp)
     val humanTurn = game.currentPlayer == Players.HUMAN
     var spinDragging by remember { mutableStateOf(false) }
+    val aiming = game.phase == Phase.AIM && humanTurn
     Box(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                // 操作面板半透明玻璃底：更透一些，让台呢/球台/地毯隐约透出（约 75% → 65%）
-                .background(Brush.verticalGradient(listOf(Color(0xC00D241B), Color(0xA6081912))))
-                .border(1.dp, Color.White.copy(alpha = 0.13f), shape)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-        ) {
-            when {
-                game.phase == Phase.PLACE_CUE && humanTurn -> PlaceCuePanel(game, onConfirmPlacement)
-                game.phase == Phase.AIM && humanTurn -> AimPanel(
-                    game, onAimLeft, onAimRight, onPower, onSpin, onShoot,
-                    onSpinDragging = { spinDragging = it },
-                )
-                game.phase == Phase.AI_THINKING -> ThinkingPanel(game)
-                game.phase == Phase.MOVING -> MovingPanel()
-                else -> ThinkingPanel(game)
-            }
+        when {
+            game.phase == Phase.PLACE_CUE && humanTurn -> PlaceCueControls(game, onConfirmPlacement)
+            aiming -> AimControls(
+                game = game,
+                onAimLeft = onAimLeft,
+                onAimRight = onAimRight,
+                onSpin = onSpin,
+                onShoot = onShoot,
+                onSpinDragging = { spinDragging = it },
+            )
+            game.phase == Phase.AI_THINKING -> ThinkingStrip(game)
+            game.phase == Phase.MOVING -> MovingStrip()
+            else -> ThinkingStrip(game)
         }
-        // 手指按住旋转盘时，在面板上方弹出放大镜，避免红点被手指完全遮住
-        if (spinDragging && game.phase == Phase.AIM && humanTurn) {
+        // 手指按住旋转盘时，在旋转盘上方弹出放大镜，避免红点被手指完全遮住
+        if (spinDragging && aiming) {
             SpinLoupe(
                 side = game.sideTip,
                 top = game.topTip,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = 8.dp, y = (-152).dp),
+                    .offset(x = 0.dp, y = (-148).dp),
             )
         }
     }
 }
 
 @Composable
-private fun PlaceCuePanel(game: GameUi, onConfirm: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(PoolColors.Gold))
+private fun PlaceCueControls(game: GameUi, onConfirm: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Box(Modifier.padding(top = 4.dp).size(6.dp).clip(CircleShape).background(PoolColors.Gold))
             Spacer(Modifier.width(8.dp))
             Text(
                 text = stringResource(if (game.kitchenOnly) R.string.ctrl_place_hint_kitchen else R.string.ctrl_place_hint),
                 color = PoolColors.TextPrimary,
                 fontSize = 12.5.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.weight(1f),
+                lineHeight = 17.sp,
+                style = FloatingTextStyle,
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
         if (!game.placeValid) {
-            Spacer(Modifier.height(5.dp))
-            Text(stringResource(R.string.ctrl_place_invalid), color = PoolColors.Danger, fontSize = 11.5.sp)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = stringResource(R.string.ctrl_place_invalid),
+                color = Color(0xFFFF8A80),
+                fontSize = 11.sp,
+                style = FloatingTextStyle,
+            )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(9.dp))
         GradientButton(
             text = stringResource(R.string.ctrl_confirm_place),
             onClick = onConfirm,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.width(232.dp),
             enabled = game.placeValid,
-            height = 52.dp,
-            fontSize = 16.sp,
-            corner = 18.dp,
+            height = 46.dp,
+            fontSize = 15.sp,
+            corner = 23.dp,
         )
     }
 }
 
 @Composable
-private fun AimPanel(
+private fun AimControls(
     game: GameUi,
     onAimLeft: () -> Unit,
     onAimRight: () -> Unit,
-    onPower: (Float) -> Unit,
     onSpin: (Float, Float) -> Unit,
     onShoot: () -> Unit,
     onSpinDragging: (Boolean) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        val baseTarget = targetGroupText(game)
-        val hitId = game.guide?.guide?.hitBallId ?: -1
-        val hitLegal = game.guide?.hitLegal ?: true
-        val targetText = if (hitId != -1 && hitLegal) {
-            stringResource(R.string.ctrl_target_label, baseTarget + " · " + stringResource(R.string.ball_number, hitId))
-        } else {
-            stringResource(R.string.ctrl_target_label, baseTarget)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val baseTarget = targetGroupText(game)
+    val hitId = game.guide?.guide?.hitBallId ?: -1
+    val hitLegal = game.guide?.hitLegal ?: true
+    val targetText = if (hitId != -1 && hitLegal) {
+        stringResource(R.string.ctrl_target_label, baseTarget + " · " + stringResource(R.string.ball_number, hitId))
+    } else {
+        stringResource(R.string.ctrl_target_label, baseTarget)
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // 顶部一行目标提示 + 一行操作提示（浮动文字，无底板）
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(if (hitLegal) PoolColors.Gold else PoolColors.Danger))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = targetText,
-                color = if (hitLegal) PoolColors.Gold else PoolColors.Danger,
+                color = if (hitLegal) PoolColors.GoldBright else Color(0xFFFF8A80),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = FloatingTextStyle,
             )
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(1.dp))
         Text(
             text = stringResource(if (hitLegal) R.string.ctrl_aim_hint else R.string.ctrl_aim_hint_illegal),
-            color = if (hitLegal) PoolColors.TextTertiary else PoolColors.Danger,
-            fontSize = 10.5.sp,
+            color = if (hitLegal) PoolColors.TextSecondary else Color(0xFFFF8A80),
+            fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            style = FloatingTextStyle,
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
         Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.ctrl_power), color = PoolColors.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "${(game.power * 100f).roundToInt()}%",
-                color = PoolColors.TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = DisplayFont,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.ctrl_spin), color = PoolColors.TextSecondary, fontSize = 11.sp)
-        }
-        PowerSlider(
-            value = game.power,
-            onValueChange = onPower,
-            modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(86.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 左下旋转盘
+            Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 SpinPad(
-                    side = game.sideTip, top = game.topTip, size = 78.dp,
+                    side = game.sideTip, top = game.topTip, size = 64.dp,
                     onSpin = onSpin, onDraggingChange = onSpinDragging,
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = spinLabel(game.sideTip, game.topTip),
                     color = PoolColors.TextSecondary,
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = FloatingTextStyle,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.ctrl_aim_fine), color = PoolColors.TextSecondary, fontSize = 10.5.sp, maxLines = 1)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spacer(Modifier.weight(1f))
+            // 中间：微调瞄准
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallRoundButton(
                         text = "−",
                         onClick = onAimLeft,
                         contentDescription = stringResource(R.string.cd_aim_left),
+                        size = 40.dp,
                     )
                     SmallRoundButton(
                         text = "+",
                         onClick = onAimRight,
                         contentDescription = stringResource(R.string.cd_aim_right),
+                        size = 40.dp,
                     )
                 }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = stringResource(R.string.ctrl_aim_fine),
+                    color = PoolColors.TextSecondary,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    style = FloatingTextStyle,
+                )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.weight(1f))
+            // 右下击球
             GradientButton(
                 text = stringResource(R.string.ctrl_shoot),
                 onClick = onShoot,
                 modifier = Modifier.width(92.dp),
-                height = 66.dp,
-                fontSize = 17.sp,
-                corner = 22.dp,
+                height = 64.dp,
+                fontSize = 16.5.sp,
+                corner = 32.dp,
             )
         }
     }
@@ -555,59 +590,92 @@ private fun spinLabel(side: Float, top: Float): String {
 }
 
 @Composable
-private fun MovingPanel() {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        PoolBallIcon(0, 38.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.ctrl_moving), color = PoolColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(stringResource(R.string.ctrl_moving_sub), color = PoolColors.TextSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+private fun MovingStrip() {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PoolBallIcon(0, 30.dp)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(
+                stringResource(R.string.ctrl_moving),
+                color = PoolColors.TextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                style = FloatingTextStyle,
+            )
+            Text(
+                stringResource(R.string.ctrl_moving_sub),
+                color = PoolColors.TextSecondary,
+                fontSize = 10.sp,
+                style = FloatingTextStyle,
+            )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         PulsingDots(PoolColors.Gold)
     }
 }
 
 @Composable
-private fun ThinkingPanel(game: GameUi) {
+private fun ThinkingStrip(game: GameUi) {
     val sub = when (game.difficulty) {
         Difficulty.EASY -> stringResource(R.string.ctrl_ai_sub_easy)
         Difficulty.NORMAL -> stringResource(R.string.ctrl_ai_sub_normal)
         Difficulty.HARD -> stringResource(R.string.ctrl_ai_sub_hard)
     }
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        PoolBallIcon(8, 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.ctrl_ai_thinking), color = PoolColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(sub, color = PoolColors.TextSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PoolBallIcon(8, 30.dp)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(
+                stringResource(R.string.ctrl_ai_thinking),
+                color = PoolColors.TextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                style = FloatingTextStyle,
+            )
+            Text(
+                sub,
+                color = PoolColors.TextSecondary,
+                fontSize = 10.sp,
+                style = FloatingTextStyle,
+            )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         PulsingDots(PoolColors.AccentBlue)
     }
 }
 
 @Composable
-private fun SmallRoundButton(text: String, onClick: () -> Unit, contentDescription: String) {
+private fun SmallRoundButton(
+    text: String,
+    onClick: () -> Unit,
+    contentDescription: String,
+    size: Dp = 44.dp,
+) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(size)
             .clip(CircleShape)
-            .background(Color(0xFF153226))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+            .background(Color(0xCC153226))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = PoolColors.Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
+        Text(text = text, color = PoolColors.Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
     }
 }
 
-/** 力度滑杆：拖动或点击，0.04..1.0。 */
+/** 右侧竖向力度滑杆：向上滑动增大力度（1.0），向下减小（0.04）。 */
 @Composable
-fun PowerSlider(
+fun VerticalPowerControl(
     value: Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -615,62 +683,88 @@ fun PowerSlider(
     val latestOnChange by rememberUpdatedState(onValueChange)
     val desc = stringResource(R.string.cd_power_slider)
     val fraction = ((value.coerceIn(0.04f, 1f) - 0.04f) / 0.96f).coerceIn(0f, 1f)
-    Canvas(
-        modifier = modifier
-            .height(36.dp)
-            .semantics { contentDescription = desc }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val thumbR = 9.dp.toPx()
-                    fun map(x: Float): Float {
-                        val usable = (size.width - 2f * thumbR).coerceAtLeast(1f)
-                        val f = ((x - thumbR) / usable).coerceIn(0f, 1f)
-                        return 0.04f + f * 0.96f
-                    }
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    latestOnChange(map(down.position.x))
-                    down.consume()
-                    drag(down.id) { change ->
-                        latestOnChange(map(change.position.x))
-                        change.consume()
-                    }
-                }
-            },
+    Column(
+        modifier = modifier.width(52.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val w = size.width
-        val h = size.height
-        val cy = h / 2f
-        val thumbR = 9.dp.toPx()
-        val trackH = 10.dp.toPx()
-        val r = CornerRadius(trackH / 2f, trackH / 2f)
-        drawRoundRect(
-            color = Color(0xFF14352A),
-            topLeft = Offset(0f, cy - trackH / 2f),
-            size = Size(w, trackH),
-            cornerRadius = r,
+        Text(
+            text = stringResource(R.string.ctrl_power),
+            color = PoolColors.TextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = FloatingTextStyle,
         )
-        val thumbX = thumbR + fraction * (w - 2f * thumbR)
-        clipRect(left = 0f, top = 0f, right = thumbX, bottom = h) {
+        Text(
+            text = "${(value * 100f).roundToInt()}%",
+            color = PoolColors.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = DisplayFont,
+            style = FloatingTextStyle,
+        )
+        Spacer(Modifier.height(4.dp))
+        Canvas(
+            modifier = Modifier
+                .width(46.dp)
+                .height(184.dp)
+                .semantics { contentDescription = desc }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val thumbR = 8.dp.toPx()
+                        fun map(y: Float): Float {
+                            val usable = (size.height - 2f * thumbR).coerceAtLeast(1f)
+                            val f = 1f - ((y - thumbR) / usable).coerceIn(0f, 1f)
+                            return 0.04f + f * 0.96f
+                        }
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        latestOnChange(map(down.position.y))
+                        down.consume()
+                        drag(down.id) { change ->
+                            latestOnChange(map(change.position.y))
+                            change.consume()
+                        }
+                    }
+                },
+        ) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val thumbR = 8.dp.toPx()
+            val trackW = 8.dp.toPx()
+            val top = thumbR
+            val bottom = h - thumbR
+            val usable = (bottom - top).coerceAtLeast(1f)
+            val thumbY = top + (1f - fraction) * usable
+            // 细长半透明暗色轨道，不占额外背景
             drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color(0xFF5ED49B), Color(0xFFEBCB83), Color(0xFFE07A72)),
-                    startX = 0f,
-                    endX = w,
-                ),
-                topLeft = Offset(0f, cy - trackH / 2f),
-                size = Size(w, trackH),
-                cornerRadius = r,
+                color = Color(0xB314241D),
+                topLeft = Offset(cx - trackW / 2f, top),
+                size = Size(trackW, usable),
+                cornerRadius = CornerRadius(trackW / 2f, trackW / 2f),
             )
+            // 已填充部分从底部绿 → 顶部金/红渐变
+            clipRect(left = 0f, top = thumbY, right = w, bottom = h) {
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFE07A72), Color(0xFFEBCB83), Color(0xFF5ED49B)),
+                        startY = top,
+                        endY = bottom,
+                    ),
+                    topLeft = Offset(cx - trackW / 2f, top),
+                    size = Size(trackW, usable),
+                    cornerRadius = CornerRadius(trackW / 2f, trackW / 2f),
+                )
+            }
+            // 刻度点
+            for (t in floatArrayOf(0.25f, 0.5f, 0.75f)) {
+                drawCircle(Color.White.copy(alpha = 0.42f), 1.3.dp.toPx(), Offset(cx, top + (1f - t) * usable))
+            }
+            // 拖柄
+            drawCircle(PoolColors.Gold.copy(alpha = 0.26f), thumbR + 4.dp.toPx(), Offset(cx, thumbY))
+            drawCircle(Color(0xFF0B1F17), thumbR + 1.dp.toPx(), Offset(cx, thumbY))
+            drawCircle(PoolColors.GoldBright, thumbR, Offset(cx, thumbY))
+            drawCircle(Color.White.copy(alpha = 0.55f), thumbR * 0.35f, Offset(cx - thumbR * 0.3f, thumbY - thumbR * 0.32f))
         }
-        // 刻度点
-        drawCircle(Color.White.copy(alpha = 0.45f), 1.4.dp.toPx(), Offset(w * 0.25f, cy))
-        drawCircle(Color.White.copy(alpha = 0.45f), 1.4.dp.toPx(), Offset(w * 0.50f, cy))
-        drawCircle(Color.White.copy(alpha = 0.45f), 1.4.dp.toPx(), Offset(w * 0.75f, cy))
-        // 拖柄
-        drawCircle(PoolColors.Gold.copy(alpha = 0.28f), thumbR + 4.dp.toPx(), Offset(thumbX, cy))
-        drawCircle(Color(0xFF0B1F17), thumbR + 1.dp.toPx(), Offset(thumbX, cy))
-        drawCircle(PoolColors.GoldBright, thumbR, Offset(thumbX, cy))
-        drawCircle(Color.White.copy(alpha = 0.55f), thumbR * 0.35f, Offset(thumbX - thumbR * 0.3f, cy - thumbR * 0.32f))
     }
 }
 

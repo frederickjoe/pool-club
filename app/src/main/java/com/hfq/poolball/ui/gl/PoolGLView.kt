@@ -13,8 +13,11 @@ class PoolGLView(
 ) : GLSurfaceView(context) {
     val renderer = PoolRenderer(context.applicationContext, camera)
 
-    /** 单指在台面拖动/点击时回调世界坐标 (x,z)。 */
+    /** 单指自由球拖动时回调世界坐标 (x,z)。 */
     var onTablePoint: ((Float, Float) -> Unit)? = null
+
+    /** 单指滑动屏幕瞄准时回调水平位移比例（dx / viewWidth，可负）。 */
+    var onAimDrag: ((Float) -> Unit)? = null
 
     /** 首帧渲染完成（主线程回调）。 */
     var onFirstFrame: (() -> Unit)? = null
@@ -45,6 +48,11 @@ class PoolGLView(
                 camera = camera,
                 interaction = { interaction },
                 onTablePoint = { x, z -> onTablePoint?.invoke(x, z) },
+                onAimDrag = { dx -> onAimDrag?.invoke(dx) },
+                cameraMatrices = {
+                    val aspect = width.toFloat() / height.coerceAtLeast(1).toFloat()
+                    PoolCamera.buildFrame(camera.renderPose, camera.renderFirstPerson, renderer.latestSnapshot, aspect)
+                },
             ),
         )
     }

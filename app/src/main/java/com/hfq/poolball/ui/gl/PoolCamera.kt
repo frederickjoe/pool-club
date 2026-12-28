@@ -43,10 +43,17 @@ data class CameraMatrices(
 
 object PoolCamera {
     const val FOV_Y = 38f
+    const val FP_FOV_Y = 66f
     const val NEAR = 0.08f
     const val FAR = 45f
     val target = Vec3(-0.23f, 0.0f, 0.0f)
     val worldUp = Vec3(0f, 1f, 0f)
+
+    // 第一人称：眼睛在母球后方、略高于球面，沿球杆方向看向前方。
+    private const val FP_BACK = 1.05f
+    private const val FP_EYE_H = 0.31f
+    private const val FP_AHEAD = 1.35f
+    private const val FP_TARGET_Y = -0.11f
 
     fun eyeOf(pose: CameraPose): Vec3 {
         val yaw = pose.yawDeg * PI.toFloat() / 180f
@@ -66,6 +73,50 @@ object PoolCamera {
         val proj = GlMath.perspective(FOV_Y, a, NEAR, FAR)
         val viewProj = GlMath.multiply(proj, view)
         return CameraMatrices(eye, target, view, proj, viewProj, FOV_Y, a)
+    }
+
+    /**
+     * 第一人称相机：机位在母球后方 [FP_BACK]、离台面 [FP_EYE_H]，
+     * 朝向与球杆/瞄准方向完全一致（视线水平投影 = 球杆方向）。
+     * 俯仰只略微向下压，保证既能看到母球、球杆，也能看清前方目标球。
+     */
+    fun buildFirstPerson(cueX: Float, cueZ: Float, dirX: Float, dirZ: Float, aspect: Float): CameraMatrices {
+        val len = sqrt(dirX * dirX + dirZ * dirZ)
+        val dx = if (len > 1e-5f) dirX / len else 1f
+        val dz = if (len > 1e-5f) dirZ / len else 0f
+        val eye = Vec3(cueX - dx * FP_BACK, FP_EYE_H, cueZ - dz * FP_BACK)
+        val look = Vec3(cueX + dx * FP_AHEAD, FP_TARGET_Y, cueZ + dz * FP_AHEAD)
+        val view = GlMath.lookAt(eye, look, worldUp)
+        val a = aspect.coerceAtLeast(0.05f)
+        val proj = GlMath.perspective(FP_FOV_Y, a, NEAR, FAR)
+        val viewProj = GlMath.multiply(proj, view)
+        return CameraMatrices(eye, look, view, proj, viewProj, FP_FOV_Y, a)
+    }
+
+    /**
+     * 按当前视图模式构造相机矩阵：
+     * - 第一人称瞄准/放球：跟随母球（或放置预览）与当前瞄准方向；
+     * - 第一人称击球/球滚动/对手回合：冻结在最近一次击球站位，沿击球方向观看，避免镜头跟着球飞；
+     * - 否则使用轨道相机。
+     */
+    fun buildFrame(pose: CameraPose, firstPerson: Boolean, snap: PoolSnapshot?, aspect: Float): CameraMatrices {
+        if (firstPerson && snap != null) {
+            val g = snap.ghostCue
+            if (g != null) {
+                // 自由球放置阶段母球暂离台面（pocketed=true），以全息预览位置为机位锚点
+                return buildFirstPerson(g.x, g.z, snap.aimDirX, snap.aimDirZ, aspect)
+            }
+            if (snap.aiming) {
+                val cuePocketed = snap.balls.any { it.id == 0 && it.pocketed }
+                if (!cuePocketed) {
+                    return buildFirstPerson(snap.cueX, snap.cueZ, snap.aimDirX, snap.aimDirZ, aspect)
+                }
+            }
+            if (!snap.aiming) {
+                return buildFirstPerson(snap.shotCueX, snap.shotCueZ, snap.shotDirX, snap.shotDirZ, aspect)
+            }
+        }
+        return build(pose, aspect)
     }
 
     /**
@@ -99,12 +150,30 @@ object PoolCamera {
 class CameraController {
     val poseState = mutableStateOf(CameraPose.Default)
 
+    /** 第一人称开关（Compose 读取用于切换按钮高亮；GL 线程读取 renderFirstPerson）。 */
+    val firstPersonState = mutableStateOf(false)
+
     @Volatile
     var renderPose: CameraPose = CameraPose.Default
         private set
 
+    @Volatile
+    var renderFirstPerson: Boolean = false
+        private set
+
     var onChanged: (() -> Unit)? = null
     private var resetAnimator: ValueAnimator? = null
+
+    fun setFirstPerson(enabled: Boolean) {
+        if (firstPersonState.value == enabled) return
+        firstPersonState.value = enabled
+        renderFirstPerson = enabled
+        onChanged?.invoke()
+    }
+
+    fun toggleFirstPerson() {
+        setFirstPerson(!firstPersonState.value)
+    }
 
     fun update(newPose: CameraPose) {
         val clamped = newPose.copy(
@@ -122,9 +191,10 @@ class CameraController {
         resetAnimator = null
     }
 
-    /** 缓动回到默认视角（yaw 走最短路径）。 */
+    /** 缓动回到默认第三人称视角（yaw 走最短路径）；第一人称下点击重置也会退出第一人称。 */
     fun resetAnimated() {
         cancelReset()
+        setFirstPerson(false)
         val start = poseState.value
         val targetYaw = nearestEquivalentYaw(start.yawDeg, CameraPose.Default.yawDeg)
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -166,6 +236,8 @@ class PoolOrbitTouchListener(
     private val camera: CameraController,
     private val interaction: () -> GlInteraction,
     private val onTablePoint: (x: Float, z: Float) -> Unit,
+    private val onAimDrag: (dxFraction: Float) -> Unit,
+    private val cameraMatrices: () -> CameraMatrices,
 ) : View.OnTouchListener {
     private val touchSlop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
 
@@ -245,7 +317,7 @@ class PoolOrbitTouchListener(
 
     /** 把屏幕坐标映射到 y=BALL_R 平面并回调 (x,z)；落在台面外则夹到台面边缘，方便拖动。 */
     private fun dispatchTablePoint(x: Float, y: Float) {
-        val cam = PoolCamera.build(camera.renderPose, view.width.toFloat() / view.height.coerceAtLeast(1).toFloat())
+        val cam = cameraMatrices()
         val hit = PoolCamera.screenToPlane(cam, x, y, view.width.toFloat(), view.height.toFloat(), com.hfq.poolball.physics.PoolSpec.BALL_R.toFloat())
             ?: return
         onTablePoint(hit.first, hit.second)
@@ -265,14 +337,21 @@ class PoolOrbitTouchListener(
                 moved = false
                 velYaw = 0f; velPitch = 0f
                 lastMoveTime = event.eventTime
-                mode = if (inter == GlInteraction.ORBIT_ONLY) 1 else 4 // 4 = interactive single (aim/place)
-                if (inter == GlInteraction.AIM || inter == GlInteraction.PLACE) {
+                mode = if (inter == GlInteraction.ORBIT_ONLY) {
+                    // 第一人称下视角固定跟随球杆，单指不再旋转轨道相机
+                    if (camera.renderFirstPerson) 0 else 1
+                } else 4 // 4 = interactive single (aim/place)
+                if (inter == GlInteraction.PLACE) {
                     dispatchTablePoint(event.x, event.y)
                 }
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (event.pointerCount >= 2) {
+                if (camera.renderFirstPerson) {
+                    // 第一人称视角方向必须与球杆一致：第二指落下时忽略本轮剩余手势
+                    mode = 3
+                    velYaw = 0f; velPitch = 0f
+                } else if (event.pointerCount >= 2) {
                     mode = 2
                     prevPinch = pointerDistance(event)
                     lastCentroidX = centroidX(event)
@@ -305,8 +384,15 @@ class PoolOrbitTouchListener(
                     prevPinch = dist
                     lastCentroidX = cx; lastCentroidY = cy
                 } else if (mode == 4) {
-                    // 瞄准 / 放球：实时更新台面点
-                    dispatchTablePoint(event.x, event.y)
+                    if (interaction() == GlInteraction.AIM) {
+                        // 单指相对滑动控制球杆方向转动，不做绝对落点定位
+                        val dx = event.x - lastX
+                        if (dx != 0f) onAimDrag(dx / width)
+                        lastX = event.x; lastY = event.y
+                    } else if (interaction() == GlInteraction.PLACE) {
+                        // 自由球：拖动母球到屏幕对应台面位置
+                        dispatchTablePoint(event.x, event.y)
+                    }
                 } else if (mode == 1) {
                     if (!moved && hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()) > touchSlop) {
                         moved = true

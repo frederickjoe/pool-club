@@ -17,7 +17,7 @@ app/src/main/java/com/hfq/poolball/
 │   ├── PoolUi.kt               # 不可变 UI 状态 GameUi/HomeUi/PoolUi → GL 快照
 │   ├── CommonUi.kt             # 对话框外壳、设置/规则/确认弹窗、球图标、notice 文案格式化
 │   ├── HomeScreen.kt           # 首页（模式/难度/生涯/设置/规则）
-│   ├── GameControls.kt         # HUD、玩家球组卡、提示条、控制面板、力度条、旋转盘、结算
+│   ├── GameControls.kt         # HUD、玩家球组卡、提示条、无底板浮动操作区、竖向力度条、旋转盘、结算
 │   ├── GameScreen.kt           # 3D GL 挂载、菜单/记录/离开确认/重开确认、加载占位
 │   └── gl/
 │       ├── GlMath.kt           # 列主序矩阵、四元数→旋转矩阵
@@ -112,12 +112,14 @@ app/src/main/java/com/hfq/poolball/
 
 ## 相机与交互
 
-- 默认 `yaw=180°`（母球端看向摆球端）、`pitch=37°`、`distance=5.05m`、`FOV_Y=38°`、目标点 `(-0.23, 0, 0)`（把球台略微上移，露出更多球杆与近端袋口）。
-- 屏幕→台面：用相机基向量重建射线，与 `y=BALL_R` 水平面求交；单指在 AIM 模式更新瞄准角、PLACE 模式移动自由球；双指拖动旋转、捏合缩放；ORBIT_ONLY 模式单指拖动带惯性、双击复位；右上角按钮带缓动复位。
+- 默认第三人称 `yaw=180°`（母球端看向摆球端）、`pitch=37°`、`distance=5.05m`、`FOV_Y=38°`、目标点 `(-0.23, 0, 0)`（把球台略微上移，露出更多球杆与近端袋口）。
+- **第一人称相机**（`PoolCamera.buildFirstPerson`）：机位在母球/放置预览后方 `FP_BACK=1.05m`、离台面 `FP_EYE_H=0.31m`；朝向为母球前方 `FP_AHEAD=1.35m`、`FP_TARGET_Y=-0.11m`（约下俯 10°），`FP_FOV_Y=66°`。视线水平投影与 `aimDir` 严格重合，因此瞄准/滑动时镜头与球杆方向始终一致。击球后（MOVING/AI 回合无 `aiming`/`ghostCue`）冻结在最近一次击球站位 `shotCue/shotDir` 观看球路，不跟随母球飞行；落袋/清台后回到第三人称。`CameraController.firstPersonState` 驱动顶部 `1P/3P` 按钮高亮与 GL `renderFirstPerson`，重置视角会退出第一人称。
+- 屏幕→台面：用当前帧相机矩阵（第一人称用 `buildFrame` 同一矩阵）重建射线，与 `y=BALL_R` 水平面求交；PLACE 模式单指拖动自由球；第三人称下双指拖动旋转、捏合缩放，ORBIT_ONLY 模式单指拖动带惯性、双击复位；第一人称下轨道手势禁用，避免破坏“视角=球杆方向”。
+- **相对滑动瞄准**：AIM 模式单指按下不改变瞄准角，移动时以水平位移比例 `dx/width` 调 `PoolViewModel.rotateAimBySwipe`，整屏宽度旋转 `AIM_SWIPE_DEG=150°`（不再使用触点绝对定位）；`− / +` 每次微调 0.3°。
 - 旋转方向：双指/单指向右拖动（dx>0）时 yaw 增大，相机向左绕台、画面跟随手指向右转；向左拖动则反向（`PoolOrbitTouchListener` 与 `PoolCamera.rotateByDrag` 使用同一符号约定）。
-- 旋转盘放大镜：`SpinPad` 按下时通过 `onDraggingChange` 通知 `ControlPanel`，在控制面板上方弹出 `SpinLoupe`（放大母球 + 带白边红点 + 杆法文字）；松手时 `finally` 复位隐藏。
-- 左下力度条、旋转盘均用 `awaitEachGesture { awaitFirstDown + drag }` 实现连续拖动（不依赖 Compose Slider 默认样式）。
-- 底部操作面板背景为垂直渐变 `0xC00D241B → 0xA6081912`（约 75%→65% 不透明）+ 1dp 半透明描边，比早期 90%/85% 更通透；弹窗卡片、球组卡与提示条保持各自原有不透明度以保证可读性。
+- 旋转盘放大镜：`SpinPad` 按下时通过 `onDraggingChange` 通知 `ControlPanel`，在旋转盘上方弹出 `SpinLoupe`（放大母球 + 带白边红点 + 杆法文字）；松手时 `finally` 复位隐藏。
+- **右侧竖向力度滑杆** `VerticalPowerControl`：贴在屏幕右缘，向上滑动增大力度（1.0）、向下减小（0.04）；用 `awaitEachGesture { awaitFirstDown + drag }` 实现连续拖动，不依赖 Compose Slider 默认样式；仅在人类 AIM 阶段显示。
+- **底部浮动操作区**：去除整块操作面板背景，仅保留带文字阴影的目标/提示与浮动控件（左下 64dp 旋转盘、中间 ± 微调按钮、右下胶囊形击球按钮）；自由球/滚动/对手思考状态同样改为无底板浮动文字行，视觉区域尽量让给球桌。
 
 ## 首页与设置
 

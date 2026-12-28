@@ -16,6 +16,10 @@
     <string name="cd_aim_left">Aim slightly left</string>
     <string name="cd_aim_right">Aim slightly right</string>
     <string name="cd_language">Choose language</string>
+    <string name="cd_first_person">Switch to first-person view</string>
+    <string name="cd_third_person">Switch to third-person view</string>
+    <string name="view_mode_fp_short">1P</string>
+    <string name="view_mode_tp_short">3P</string>
 
     <!-- home -->
     <string name="home_badge">OFFLINE · REAL PHYSICS</string>
@@ -62,7 +66,7 @@
     <string name="rules_goal_title">Goal</string>
     <string name="rules_goal_body">Two players share 15 object balls and the cue ball. The first player to legally pocket all seven balls of their group (solids 1–7 or stripes 9–15) and then the 8-ball wins.\n\nThe table is open after the break. The first non-8 ball pocketed on a legal shot decides your group.</string>
     <string name="rules_controls_title">Controls</string>
-    <string name="rules_controls_body">• Drag one finger on the felt to aim: the cue ball aims toward the point you touch.\n• Drag the power bar, set spin on the cue-ball pad, then tap Shoot.\n• Two fingers drag to orbit the camera; pinch to zoom. Use the reset-view button to return to the default angle.\n• Ball in hand: drag the ghost cue ball to a legal spot, then confirm.\n• Fine-tune your aim with the − and + buttons next to the Shoot button.</string>
+    <string name="rules_controls_body">• Swipe one finger across the screen to rotate the cue direction (relative rotation, not a fixed point).\n• Slide the vertical power bar on the right edge up/down, set spin on the cue-ball pad, then tap Shoot.\n• Tap the 1P/3P button in the top bar to switch between third-person and first-person views. In first-person the camera looks exactly along the cue direction.\n• In third-person, two fingers drag to orbit the camera and pinch to zoom; the reset-view button returns to the default angle.\n• Ball in hand: drag the ghost cue ball to a legal spot, then confirm.\n• Fine-tune your aim with the − and + buttons near the bottom.</string>
     <string name="rules_fouls_title">Fouls &amp; ball in hand</string>
     <string name="rules_fouls_body">After you strike, either a ball must be pocketed or any ball must reach a cushion. Fouls include:\n• cue ball pocketed (scratch)\n• hitting no ball or the wrong group first\n• no cushion or pocket after contact\n• an illegal break (no pot and fewer than four object balls to rails)\n\nAfter a foul your opponent gets ball in hand anywhere on the table. Pocketing the 8-ball early — or together with your last group ball, or on a foul — loses the game. The 8-ball pocketed on the break is re-spotted.</string>
     <string name="rules_spin_title">Spin &amp; physics</string>
@@ -107,7 +111,7 @@
     <string name="ctrl_place_hint">Drag the cue ball onto the table, then confirm</string>
     <string name="ctrl_place_hint_kitchen">Break: place the cue ball behind the head string</string>
     <string name="ctrl_place_invalid">Invalid spot — keep clear of pockets and other balls</string>
-    <string name="ctrl_aim_hint">Drag on the table to aim · two fingers to orbit</string>
+    <string name="ctrl_aim_hint">Swipe to rotate aim · two fingers to orbit view</string>
     <string name="ctrl_aim_hint_illegal">This line hits an illegal ball first</string>
     <string name="ctrl_target_label">Target: %1$s</string>
     <string name="ctrl_target_any">Any object ball</string>
