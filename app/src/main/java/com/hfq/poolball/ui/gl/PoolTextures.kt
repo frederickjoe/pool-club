@@ -542,34 +542,34 @@ object PoolTextures {
         val profile = grainProfile(h, 9001L)
         val fineProfile = grainProfile(h, 9002L)
         // 黑胡桃色板：深咖啡底、暗褐中调、克制的暖棕高光
-        val dark = intArrayOf(24, 16, 13)
-        val mid = intArrayOf(41, 28, 22)
-        val light = intArrayOf(61, 41, 31)
+        val dark = intArrayOf(26, 18, 14)
+        val mid = intArrayOf(46, 31, 24)
+        val light = intArrayOf(72, 49, 36)
 
-        // 很缓的纹理弯曲，保持长直丝理而不是夸张大波浪
+        // 温和的纹理弯曲：保留黑胡桃细长丝理与轻微山形，但不是夸张大波浪
         val warpCols = FloatArray(w) { x ->
             val u = x.toDouble() / w
-            (8.0 * sin(twoPi * (u + 0.10 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
-                3.5 * sin(twoPi * (2.0 * u) + 1.1) +
-                1.8 * sin(twoPi * (3.0 * u) + 0.3) +
-                1.0 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
+            (12.0 * sin(twoPi * (u + 0.13 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
+                5.0 * sin(twoPi * (2.0 * u) + 1.1) +
+                2.4 * sin(twoPi * (3.0 * u) + 0.3) +
+                1.3 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
         }
         for (y in 0 until h) {
             for (x in 0 until w) {
                 val warp = warpCols[x]
                 val g = sampleWrappedWarp(profile, y.toFloat(), warp)
                 val t = ((g + 1f) * 0.5f).coerceIn(0f, 1f)
-                // 压低明暗反差，让黑胡桃整体更深沉
-                val tt = (0.5f + (t - 0.5f) * 0.70f).coerceIn(0f, 1f)
+                // 保留黑胡桃深沉底色，同时让木纹清晰可见（避免光滑塑料感）
+                val tt = (0.5f + (t - 0.5f) * 0.84f).coerceIn(0f, 1f)
                 val base = if (tt < 0.52f) mix3(dark, mid, tt / 0.52f) else mix3(mid, light, (tt - 0.52f) / 0.48f)
 
                 // 细直丝理
                 val fine = sampleWrappedWarp(fineProfile, y.toFloat() * 3.0f + 17f, warp * 2.2f + 5f)
-                val fineK = 0.955f + 0.045f * fine
-                // 轻微的深色棕眼/矿物线
-                val line = sampleWrappedWarp(profile, y.toFloat(), warp * 1.1f + 7f)
-                val poreK = (if (line < -0.62f) 0.84f else 1.0f) * fineK
-                val noise = (rnd.nextFloat() - 0.5f) * 2.4f
+                val fineK = 0.925f + 0.075f * fine
+                // 深色棕眼/矿物线：可见但不刺眼
+                val line = sampleWrappedWarp(profile, y.toFloat(), warp * 1.15f + 7f)
+                val poreK = (if (line < -0.58f) 0.78f else 1.0f) * fineK
+                val noise = (rnd.nextFloat() - 0.5f) * 3.2f
                 val r = ((base shr 16 and 0xFF) * poreK + noise).toInt()
                 val gg = ((base shr 8 and 0xFF) * poreK + noise * 0.72f).toInt()
                 val b = ((base and 0xFF) * poreK + noise * 0.5f).toInt()
@@ -896,10 +896,10 @@ object PoolTextures {
         val fineProfile = grainProfile(n, 9002L)
         val warpCols = FloatArray(n) { x ->
             val u = x.toDouble() / n
-            (8.0 * sin(twoPi * (u + 0.10 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
-                3.5 * sin(twoPi * (2.0 * u) + 1.1) +
-                1.8 * sin(twoPi * (3.0 * u) + 0.3) +
-                1.0 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
+            (12.0 * sin(twoPi * (u + 0.13 * sin(twoPi * 2.0 * u + 0.4)) + 0.2) +
+                5.0 * sin(twoPi * (2.0 * u) + 1.1) +
+                2.4 * sin(twoPi * (3.0 * u) + 0.3) +
+                1.3 * sin(twoPi * (5.0 * u) + 2.0)).toFloat()
         }
         val height = FloatArray(n * n)
         val gloss = FloatArray(n * n)
@@ -911,15 +911,15 @@ object PoolTextures {
                 val fine = sampleWrappedWarp(fineProfile, yf * 2f + 17f, warp * 1.25f + 5f)
                 val line = sampleWrappedWarp(profile, yf, warp * 1.2f + 7f)
                 // 连续浅槽代替硬阈值，黑胡桃只保留很轻的细丝/棕眼微浮雕
-                val pore = maxOf(0f, -(line + 0.52f)) * 0.20f
-                val h = 0.055f * g + 0.26f * fine - pore
+                val pore = maxOf(0f, -(line + 0.48f)) * 0.26f
+                val h = 0.095f * g + 0.38f * fine - pore
                 height[y * n + x] = h
-                val gl = 0.78f + 0.15f * ((g + 1f) * 0.5f) + 0.07f * ((fine + 1f) * 0.5f)
-                gloss[y * n + x] = gl.coerceIn(0.66f, 1.0f)
+                val gl = 0.76f + 0.16f * ((g + 1f) * 0.5f) + 0.08f * ((fine + 1f) * 0.5f)
+                gloss[y * n + x] = gl.coerceIn(0.64f, 1.0f)
             }
         }
         val pixels = IntArray(n * n)
-        val k = 0.90f
+        val k = 1.18f
         for (y in 0 until n) {
             val up = ((y - 1 + n) % n) * n
             val dn = ((y + 1) % n) * n

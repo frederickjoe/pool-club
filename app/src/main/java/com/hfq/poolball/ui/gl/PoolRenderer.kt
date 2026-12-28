@@ -619,28 +619,28 @@ class PoolRenderer(
                 val lx = legX * sx
                 val lz = legZ * sz
                 drawMesh(cubeLeg, t(lx, legY, lz), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.78f, tintB = 0.73f,
-                    spec = 0.50f, shininess = 28f, env = 0.44f, coat = 0.30f,
-                    normalTex = texWoodN, bump = 0.36f)
+                    spec = 0.56f, shininess = 28f, env = 0.50f, coat = 0.38f,
+                    normalTex = texWoodN, bump = 0.50f)
                 drawMesh(cubeLegCap, t(lx, capY, lz), tex = texWood, useTex = true, tintR = 0.90f, tintG = 0.83f, tintB = 0.77f,
-                    spec = 0.54f, shininess = 30f, env = 0.48f, coat = 0.34f,
-                    normalTex = texWoodN, bump = 0.38f)
+                    spec = 0.60f, shininess = 30f, env = 0.54f, coat = 0.42f,
+                    normalTex = texWoodN, bump = 0.52f)
                 drawMesh(cubeLegFoot, t(lx, footY, lz), tex = texWood, useTex = true, tintR = 0.78f, tintG = 0.72f, tintB = 0.67f,
-                    spec = 0.48f, shininess = 28f, env = 0.40f, coat = 0.26f,
-                    normalTex = texWoodN, bump = 0.36f)
+                    spec = 0.54f, shininess = 28f, env = 0.46f, coat = 0.34f,
+                    normalTex = texWoodN, bump = 0.50f)
             }
         }
         drawMesh(cubeDeck, t(0f, -0.032f, 0f), tex = texWood, useTex = true, tintR = 0.62f, tintG = 0.55f, tintB = 0.50f,
-            spec = 0.26f, shininess = 20f, env = 0.24f, coat = 0.14f,
-            normalTex = texWoodN, bump = 0.26f, cutPocket = true)
+            spec = 0.30f, shininess = 20f, env = 0.28f, coat = 0.18f,
+            normalTex = texWoodN, bump = 0.36f, cutPocket = true)
         for (sz in intArrayOf(-1, 1)) {
             drawMesh(cubeApronLong, t(0f, -0.095f, 0.76f * sz), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.76f, tintB = 0.70f,
-                spec = 0.52f, shininess = 28f, env = 0.46f, coat = 0.32f,
-                normalTex = texWoodN, bump = 0.38f)
+                spec = 0.58f, shininess = 28f, env = 0.52f, coat = 0.40f,
+                normalTex = texWoodN, bump = 0.52f)
         }
         for (sx in intArrayOf(-1, 1)) {
             drawMesh(cubeApronEnd, t(1.395f * sx, -0.095f, 0f), tex = texWood, useTex = true, tintR = 0.84f, tintG = 0.76f, tintB = 0.70f,
-                spec = 0.52f, shininess = 28f, env = 0.46f, coat = 0.32f,
-                normalTex = texWoodN, bump = 0.38f)
+                spec = 0.58f, shininess = 28f, env = 0.52f, coat = 0.40f,
+                normalTex = texWoodN, bump = 0.52f)
         }
         // 台呢：绒布微织纹法线 + 掠射绒光（velvet sheen）+ 细纤维贴图
         val feltModel = s(PoolSpec.VIS_L.toFloat(), 1f, PoolSpec.VIS_W.toFloat())
@@ -654,8 +654,8 @@ class PoolRenderer(
     /** 木框顶轨、巧粉、库边（画在台呢阴影之后，覆盖边缘阴影）。 */
     private fun drawTableTrim() {
         drawMesh(railsMesh, GlMath.identity(), tex = texWood, useTex = true, tintR = 0.97f, tintG = 0.88f, tintB = 0.81f,
-            spec = 0.68f, shininess = 30f, env = 0.56f, coat = 0.48f,
-            normalTex = texWoodN, bump = 0.42f, cutPocket = true)
+            spec = 0.78f, shininess = 32f, env = 0.64f, coat = 0.56f,
+            normalTex = texWoodN, bump = 0.60f, cutPocket = true)
         val chalkZ = PoolSpec.VIS_W.toFloat() + PoolSpec.RAIL_W.toFloat() * 0.56f
         val chalkModel = mul(
             mul(t(-0.22f, PoolSpec.RAIL_TOP.toFloat() + 0.0105f, chalkZ), GlMath.rotationY(0.52f)),
@@ -763,8 +763,8 @@ class PoolRenderer(
             emissiveR = 0.070f, emissiveG = 0.051f, emissiveB = 0.034f)
         drawMesh(pocketWoodWalls, GlMath.identity(), tex = texWood, useTex = true,
             tintR = 0.90f, tintG = 0.79f, tintB = 0.68f,
-            spec = 0.30f, shininess = 20f, env = 0.26f, coat = 0.18f,
-            normalTex = texWoodN, bump = 0.34f,
+            spec = 0.34f, shininess = 20f, env = 0.30f, coat = 0.22f,
+            normalTex = texWoodN, bump = 0.44f,
             emissiveR = 0.060f, emissiveG = 0.042f, emissiveB = 0.028f)
         drawMesh(pocketDarkWalls, GlMath.identity(), tex = texPocketInner, useTex = true,
             tintR = 0.92f, tintG = 0.85f, tintB = 0.77f,
