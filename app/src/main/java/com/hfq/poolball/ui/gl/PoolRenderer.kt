@@ -225,7 +225,6 @@ class PoolRenderer(
     private lateinit var plane: GlMesh
     private lateinit var disc: GlMesh
     private lateinit var cushions: GlMesh
-    private lateinit var cushionNoses: GlMesh
     private lateinit var cubeDeck: GlMesh
     private lateinit var cubeApronLong: GlMesh
     private lateinit var cubeApronEnd: GlMesh
@@ -311,7 +310,6 @@ class PoolRenderer(
         plane = uploadMesh(PoolMeshes.plane(1f, 1f))
         disc = uploadMesh(PoolMeshes.disc())
         cushions = uploadMesh(PoolMeshes.cushions())
-        cushionNoses = uploadMesh(PoolMeshes.cushionNosesMesh())
 
         val visL = PoolSpec.VIS_L.toFloat()
         val visW = PoolSpec.VIS_W.toFloat()
@@ -641,11 +639,6 @@ class PoolRenderer(
             spec = 0.16f, shininess = 12f, env = 0.10f, coat = 0.05f)
         // 库边与台呢使用同一套绒布材质参数：同色绒布贴图 + 同密度织纹法线 + 同强度掠射绒光
         drawMesh(cushions, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
-            spec = 0.032f, shininess = 10f, env = 0.025f,
-            normalTex = texFeltN, bump = 0.42f, nrmScaleU = 8f, nrmScaleV = 8f,
-            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)
-        // 袋口处的圆头包布收口，柔化库边斜切面转角
-        drawMesh(cushionNoses, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
             spec = 0.032f, shininess = 10f, env = 0.025f,
             normalTex = texFeltN, bump = 0.42f, nrmScaleU = 8f, nrmScaleV = 8f,
             sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)

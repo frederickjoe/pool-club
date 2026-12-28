@@ -391,164 +391,185 @@ object PoolMeshes {
         return mb.build()
     }
 
-    /** 四条库边（带坡度与端面，靠袋口端按真实球台做斜切角），UV 按世界米换算，与台呢绒布纹理同密度。 */
+    /** 四条库边：圆角截面（鼻端/后沿全部做圆角）+ 靠袋口端斜切，UV 按世界米与台呢同绒布密度。 */
     fun cushions(): MeshData {
         val mb = MeshBuilder()
-        val dyT = PoolSpec.CUSHION_BACK_TOP - PoolSpec.CUSHION_NOSE_TOP
-        val cw = PoolSpec.CUSHION_W
+        val cw = PoolSpec.CUSHION_W.toFloat()
+        val noseTop = PoolSpec.CUSHION_NOSE_TOP.toFloat()
+        val backTop = PoolSpec.CUSHION_BACK_TOP.toFloat()
         val cornerCut = PoolSpec.POCKET_CORNER_X - PoolSpec.HOLE_R
         val sideGap = 0.062
         val endCut = PoolSpec.POCKET_SIDE_Z - PoolSpec.HOLE_R
-        val cornerJawBevel = 0.034 // 角袋斜切角：外沿朝台角方向收，切口从桌边向桌内张开
-        val sideJawBevel = 0.012   // 中袋斜切角：保持袋口宽度仍大于球径
+        val cornerJawBevel = 0.034
+        val sideJawBevel = 0.012
         val K = (1.0 / 1.27).toFloat()
-        val frontArc = PoolSpec.CUSHION_NOSE_TOP.toFloat()
-        val slopeArc = kotlin.math.sqrt(cw * cw + dyT * dyT).toFloat()
-        val vNose = frontArc * K
-        val vBack = (frontArc + slopeArc) * K
 
-        fun addSideCushion(sign: Double, x0: Double, x1: Double, bevel0: Double, bevel1: Double) {
-            val inner = sign * PoolSpec.PLAY_W
-            val outer = sign * PoolSpec.VIS_W
-            val frontN = floatArrayOf(0f, 0f, (-sign).toFloat())
-            val topN = floatArrayOf(0f, cw.toFloat(), (-sign * dyT).toFloat())
-            val dir = if (x1 >= x0) 1.0 else -1.0
-            // 朝袋口方向：x0 端（靠近负向袋口）外沿 x 减小，x1 端外沿 x 增大
-            val x0Inner = x0
-            val x0Outer = x0 - dir * bevel0
-            val x1Inner = x1
-            val x1Outer = x1 + dir * bevel1
-            fun vert(x: Double, y: Double, z: Double, n: FloatArray, u: Float, vv: Float): Int =
-                mb.addVertex(x.toFloat(), y.toFloat(), z.toFloat(), n[0], n[1], n[2], u, vv)
-            val len = kotlin.math.abs(x1 - x0).toFloat()
-            val u1 = len * K
-            val f0 = vert(x0Inner, 0.0, inner, frontN, 0f, 0f)
-            val f1 = vert(x0Inner, PoolSpec.CUSHION_NOSE_TOP, inner, frontN, 0f, vNose)
-            val f2 = vert(x1Inner, PoolSpec.CUSHION_NOSE_TOP, inner, frontN, u1, vNose)
-            val f3 = vert(x1Inner, 0.0, inner, frontN, u1, 0f)
-            mb.addQuad(f0, f1, f2, f3)
-            val t0 = vert(x0Inner, PoolSpec.CUSHION_NOSE_TOP, inner, topN, 0f, vNose)
-            val t1 = vert(x0Outer, PoolSpec.CUSHION_BACK_TOP, outer, topN, 0f, vBack)
-            val t2 = vert(x1Outer, PoolSpec.CUSHION_BACK_TOP, outer, topN, u1, vBack)
-            val t3 = vert(x1Inner, PoolSpec.CUSHION_NOSE_TOP, inner, topN, u1, vNose)
-            mb.addQuad(t0, t1, t2, t3)
-            val capU = cw.toFloat() * K
-            for ((endInner, endOuter, nx) in listOf(
-                Triple(x0Inner, x0Outer, -dir.toFloat()),
-                Triple(x1Inner, x1Outer, dir.toFloat()),
-            )) {
-                val n = floatArrayOf(nx, 0f, 0f)
-                val a = vert(endInner, 0.0, inner, n, 0f, 0f)
-                val b = vert(endInner, PoolSpec.CUSHION_NOSE_TOP, inner, n, 0f, vNose)
-                val c = vert(endOuter, PoolSpec.CUSHION_BACK_TOP, outer, n, capU, vBack)
-                val d = vert(endOuter, 0.0, outer, n, capU, 0f)
-                mb.addQuad(a, b, c, d)
+        // —— 圆角截面（q 沿库宽从内鼻 0 到后沿 cw，y 向上）——
+        val slope = (backTop - noseTop) / cw
+        val inv = 1f / kotlin.math.sqrt(1f + slope * slope)
+        val rN = 0.0075f
+        val rB = 0.0045f
+        val noseCenterY = noseTop + slope * rN - rN / inv
+        val backCenterQ = cw - rB
+        val backCenterY = noseTop + slope * backCenterQ - rB / inv
+        val q = ArrayList<Float>()
+        val y = ArrayList<Float>()
+        val drawSeg = ArrayList<Boolean>()
+        fun addPt(qq: Float, yy: Float) { q.add(qq); y.add(yy) }
+        addPt(0f, 0f)
+        addPt(0f, noseCenterY)
+        val angleTop = kotlin.math.atan2(inv, -slope * inv)
+        val arcSteps = 5
+        for (i in 1..arcSteps) {
+            val t = i.toFloat() / arcSteps
+            val ang = Math.PI.toFloat() + (angleTop - Math.PI.toFloat()) * t
+            addPt(rN + rN * kotlin.math.cos(ang), noseCenterY + rN * kotlin.math.sin(ang))
+        }
+        val topStartQ = q.last(); val topStartY = y.last()
+        val topEndQ = backCenterQ - rB * slope * inv
+        val topEndY = backCenterY + rB * inv
+        if (topEndQ - topStartQ > 0.001f) {
+            // 中段保持直线，稍后自动衔接
+        }
+        for (i in 1..arcSteps) {
+            val t = i.toFloat() / arcSteps
+            val ang = angleTop * (1f - t)
+            addPt(backCenterQ + rB * kotlin.math.cos(ang), backCenterY + rB * kotlin.math.sin(ang))
+        }
+        addPt(cw, 0f)
+        val segCount = q.size - 1 // 最后一段是底面，不绘制
+        val arcV = FloatArray(q.size)
+        for (i in 1 until q.size) {
+            val dq = q[i] - q[i - 1]; val dy = y[i] - y[i - 1]
+            arcV[i] = arcV[i - 1] + kotlin.math.sqrt(dq * dq + dy * dy)
+        }
+        // 顶面中间缺一段直线，补插顶点以便 UV/圆角连续
+        // 实际检查：上一步弧末端即 topStart，接着背弧起点在 topEnd；若两者之间有空隙则插入两个直线点。
+        val fixedQ = ArrayList<Float>(); val fixedY = ArrayList<Float>(); val fixedV = ArrayList<Float>()
+        val cutIdx = arcSteps + 1
+        // 重建 profile：在顶面直线处插入起点/终点
+        val profQ = ArrayList<Float>(); val profY = ArrayList<Float>(); val profV = ArrayList<Float>()
+        var vAcc = 0f
+        fun push(qq: Float, yy: Float) {
+            if (profQ.isNotEmpty()) {
+                val dq = qq - profQ.last(); val dy = yy - profY.last()
+                vAcc += kotlin.math.sqrt(dq * dq + dy * dy)
             }
+            profQ.add(qq); profY.add(yy); profV.add(vAcc)
+        }
+        push(0f, 0f)
+        push(0f, noseCenterY)
+        for (i in 1..arcSteps) {
+            val t = i.toFloat() / arcSteps
+            val ang = Math.PI.toFloat() + (angleTop - Math.PI.toFloat()) * t
+            push(rN + rN * kotlin.math.cos(ang), noseCenterY + rN * kotlin.math.sin(ang))
+        }
+        push(topEndQ, topEndY)
+        for (i in 1..arcSteps) {
+            val t = i.toFloat() / arcSteps
+            val ang = angleTop * (1f - t)
+            push(backCenterQ + rB * kotlin.math.cos(ang), backCenterY + rB * kotlin.math.sin(ang))
+        }
+        push(cw, 0f)
+        val pn = profQ.size
+        val segOutNq = FloatArray(pn - 1)
+        val segOutNy = FloatArray(pn - 1)
+        for (i in 0 until pn - 1) {
+            val dq = profQ[i + 1] - profQ[i]; val dy = profY[i + 1] - profY[i]
+            val l = kotlin.math.sqrt(dq * dq + dy * dy).coerceAtLeast(1e-6f)
+            // 轮廓沿 front-bottom -> up -> top -> outer down：外法线 = (-dy, dq)
+            segOutNq[i] = -dy / l
+            segOutNy[i] = dq / l
         }
 
-        fun addEndCushion(sign: Double, z0: Double, z1: Double) {
-            val inner = sign * PoolSpec.PLAY_L
-            val outer = sign * PoolSpec.VIS_L
-            val frontN = floatArrayOf((-sign).toFloat(), 0f, 0f)
-            val topN = floatArrayOf((-sign * dyT).toFloat(), cw.toFloat(), 0f)
-            val dir = if (z1 >= z0) 1.0 else -1.0
-            val z0Inner = z0
-            val z0Outer = z0 - dir * cornerJawBevel
-            val z1Inner = z1
-            val z1Outer = z1 + dir * cornerJawBevel
-            fun vert(x: Double, y: Double, z: Double, n: FloatArray, u: Float, vv: Float): Int =
-                mb.addVertex(x.toFloat(), y.toFloat(), z.toFloat(), n[0], n[1], n[2], u, vv)
-            val len = kotlin.math.abs(z1 - z0).toFloat()
-            val u1 = len * K
-            val f0 = vert(inner, 0.0, z0Inner, frontN, 0f, 0f)
-            val f1 = vert(inner, PoolSpec.CUSHION_NOSE_TOP, z0Inner, frontN, 0f, vNose)
-            val f2 = vert(inner, PoolSpec.CUSHION_NOSE_TOP, z1Inner, frontN, u1, vNose)
-            val f3 = vert(inner, 0.0, z1Inner, frontN, u1, 0f)
-            mb.addQuad(f0, f1, f2, f3)
-            val t0 = vert(inner, PoolSpec.CUSHION_NOSE_TOP, z0Inner, topN, 0f, vNose)
-            val t1 = vert(outer, PoolSpec.CUSHION_BACK_TOP, z0Outer, topN, 0f, vBack)
-            val t2 = vert(outer, PoolSpec.CUSHION_BACK_TOP, z1Outer, topN, u1, vBack)
-            val t3 = vert(inner, PoolSpec.CUSHION_NOSE_TOP, z1Inner, topN, u1, vNose)
-            mb.addQuad(t0, t1, t2, t3)
-            val capU = cw.toFloat() * K
-            for ((endInner, endOuter, nz) in listOf(
-                Triple(z0Inner, z0Outer, -dir.toFloat()),
-                Triple(z1Inner, z1Outer, dir.toFloat()),
-            )) {
-                val n = floatArrayOf(0f, 0f, nz)
-                val a = vert(inner, 0.0, endInner, n, 0f, 0f)
-                val b = vert(inner, PoolSpec.CUSHION_NOSE_TOP, endInner, n, 0f, vNose)
-                val c = vert(outer, PoolSpec.CUSHION_BACK_TOP, endOuter, n, capU, vBack)
-                val d = vert(outer, 0.0, endOuter, n, capU, 0f)
-                mb.addQuad(a, b, c, d)
+        fun addCushion(alongX: Boolean, sign: Float, innerPos: Float, outerPos: Float,
+                       a0Inner: Float, a0Outer: Float, a1Inner: Float, a1Outer: Float) {
+            // 端面切角：q=0 处轴向坐标 inner，q=cw 处 outer
+            fun axialAt(qq: Float, inner: Float, outer: Float): Float =
+                inner + (outer - inner) * (qq / cw)
+
+            fun toPos(qq: Float, yy: Float, axial: Float): Triple<Float, Float, Float> {
+                val across = innerPos + sign * qq
+                return if (alongX) Triple(axial, yy, across) else Triple(across, yy, axial)
             }
-        }
+            fun addVert(qq: Float, yy: Float, axial: Float, nx: Float, ny: Float, nz: Float, u: Float, v: Float): Int =
+                mb.addVertex(toPos(qq, yy, axial).first, toPos(qq, yy, axial).second, toPos(qq, yy, axial).third, nx, ny, nz, u, v)
 
-        for (sign in doubleArrayOf(1.0, -1.0)) {
-            addSideCushion(sign, -cornerCut, -sideGap, cornerJawBevel, sideJawBevel)
-            addSideCushion(sign, sideGap, cornerCut, sideJawBevel, cornerJawBevel)
-            addEndCushion(sign, -endCut, endCut)
-        }
-        return mb.build()
-    }
-
-    /**
-     * 库边靠袋口端的内鼻圆角包布（12 个圆头软包），柔化库边与袋口斜切面的锐利转角，
-     * 模拟真实球台库边在袋口处的圆润包布收口。
-     */
-    fun cushionNosesMesh(): MeshData {
-        val mb = MeshBuilder()
-        val r = 0.0068f
-        val top = PoolSpec.CUSHION_NOSE_TOP.toFloat()
-        val K = (1.0 / 1.27).toFloat()
-        val cornerCut = (PoolSpec.POCKET_CORNER_X - PoolSpec.HOLE_R).toFloat()
-        val sideGap = 0.062f
-        val endCut = (PoolSpec.POCKET_SIDE_Z - PoolSpec.HOLE_R).toFloat()
-        val playW = PoolSpec.PLAY_W.toFloat()
-        val playL = PoolSpec.PLAY_L.toFloat()
-        val points = ArrayList<Pair<Float, Float>>()
-        for (sz in intArrayOf(-1, 1)) {
-            val z = playW * sz
-            for (sx in intArrayOf(-1, 1)) {
-                points.add((cornerCut * sx) to z)
-                points.add((sideGap * sx) to z)
+            // 侧面条带
+            for (i in 0 until pn - 1) {
+                if (i == pn - 2) continue // 外/底最后一段隐藏
+                val q0 = profQ[i]; val y0 = profY[i]; val q1 = profQ[i + 1]; val y1 = profY[i + 1]
+                val a00 = axialAt(q0, a0Inner, a0Outer)
+                val a10 = axialAt(q1, a0Inner, a0Outer)
+                val a01 = axialAt(q0, a1Inner, a1Outer)
+                val a11 = axialAt(q1, a1Inner, a1Outer)
+                val nq = segOutNq[i]; val ny = segOutNy[i]
+                val nx: Float; val nz: Float
+                if (alongX) { nx = 0f; nz = nq * sign } else { nx = nq * sign; nz = 0f }
+                // 底边段（后沿向下到 y=0）也跳过
+                if (profY[i] <= 0.0001f && profY[i + 1] <= 0.0001f) continue
+                if (i == pn - 2) continue
+                // 若该段是外侧竖边（q≈cw 且 y 由 backCenter 到0），跳过
+                if (profQ[i] >= cw - 1e-4f && profQ[i + 1] >= cw - 1e-4f) continue
+                // u 用沿轴向世界坐标；v 用截面弧长
+                val u00 = (if (alongX) a00 else (innerPos + sign * q0)) * K
+                val u10 = (if (alongX) a10 else (innerPos + sign * q1)) * K
+                val u01 = (if (alongX) a01 else (innerPos + sign * q0)) * K
+                val u11 = (if (alongX) a11 else (innerPos + sign * q1)) * K
+                val v0 = profV[i] * K; val v1 = profV[i + 1] * K
+                val i00 = addVert(q0, y0, a00, nx, ny, nz, u00, v0)
+                val i10 = addVert(q1, y1, a10, nx, ny, nz, u10, v1)
+                val i11 = addVert(q1, y1, a11, nx, ny, nz, u11, v1)
+                val i01 = addVert(q0, y0, a01, nx, ny, nz, u01, v0)
+                mb.addQuad(i00, i10, i11, i01)
             }
-        }
-        for (sx in intArrayOf(-1, 1)) {
-            val x = playL * sx
-            for (sz in intArrayOf(-1, 1)) points.add(x to (endCut * sz))
-        }
-        val segs = 12
-        // 圆头剖面： (径向比例, 高度)
-        val profile = listOf(
-            1.00f to 0.0f,
-            1.00f to (top - 0.0045f),
-            0.86f to (top - 0.0015f),
-            0.55f to (top + 0.0002f),
-            0.00f to (top + 0.0005f),
-        )
-        for ((cx, cz) in points) {
-            val ringVerts = Array(profile.size) { IntArray(segs) }
-            for (j in profile.indices) {
-                val rr = r * profile[j].first
-                val yy = profile[j].second
-                for (i in 0 until segs) {
-                    val a = 2.0 * PI * i / segs
-                    val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
-                    val x = cx + rr * ca; val z = cz + rr * sa
-                    // 顶部收口时法线偏上
-                    val ny = if (j >= 3) 0.85f else 0.0f
-                    val nr = kotlin.math.sqrt((1f - ny * ny).coerceAtLeast(0f))
-                    ringVerts[j][i] = mb.addVertex(x, yy, z, nr * ca, ny, nr * sa,
-                        (x + z) * K, yy * K)
+
+            // 两端封口（扇形填充完整截面轮廓）
+            for (end in 0..1) {
+                val aInner = if (end == 0) a0Inner else a1Inner
+                val aOuter = if (end == 0) a0Outer else a1Outer
+                val dir = if (end == 0) -1f else 1f
+                val nx: Float; val nz: Float
+                if (alongX) { nx = dir; nz = 0f } else { nx = 0f; nz = dir }
+                val cq = cw * 0.5f; val cy = 0.018f
+                val ca = axialAt(cq, aInner, aOuter)
+                val centerIdx = addVert(cq, cy, ca, nx, 0f, nz, cq * K, cy * K)
+                val ringIds = IntArray(pn)
+                for (i in 0 until pn) {
+                    val ai = axialAt(profQ[i], aInner, aOuter)
+                    ringIds[i] = addVert(profQ[i], profY[i], ai, nx, 0f, nz, profQ[i] * K, profY[i] * K)
                 }
+                for (i in 0 until pn - 1) mb.addTri(centerIdx, ringIds[i], ringIds[i + 1])
+                mb.addTri(centerIdx, ringIds[pn - 1], ringIds[0])
             }
-            for (j in 0 until profile.size - 1) {
-                for (i in 0 until segs) {
-                    val i2 = (i + 1) % segs
-                    mb.addQuad(ringVerts[j][i], ringVerts[j][i2], ringVerts[j + 1][i2], ringVerts[j + 1][i])
-                }
-            }
+        }
+
+        // 长边库边（沿 X）：端面斜切
+        for (sign in floatArrayOf(1f, -1f)) {
+            val innerPos = sign * PoolSpec.PLAY_W.toFloat()
+            // 负半段：x0=-cornerCut, x1=-sideGap
+            val dirA = 1.0
+            addCushion(
+                alongX = true, sign = sign, innerPos = innerPos, outerPos = sign * PoolSpec.VIS_W.toFloat(),
+                a0Inner = (-cornerCut).toFloat(), a0Outer = (-cornerCut - dirA * cornerJawBevel).toFloat(),
+                a1Inner = (-sideGap).toFloat(), a1Outer = (-sideGap + dirA * sideJawBevel).toFloat(),
+            )
+            // 正半段：x0=sideGap, x1=cornerCut
+            addCushion(
+                alongX = true, sign = sign, innerPos = innerPos, outerPos = sign * PoolSpec.VIS_W.toFloat(),
+                a0Inner = sideGap.toFloat(), a0Outer = (sideGap - dirA * sideJawBevel).toFloat(),
+                a1Inner = cornerCut.toFloat(), a1Outer = (cornerCut + dirA * cornerJawBevel).toFloat(),
+            )
+        }
+        // 短边库边（沿 Z）
+        for (sign in floatArrayOf(1f, -1f)) {
+            val innerPos = sign * PoolSpec.PLAY_L.toFloat()
+            val dirA = 1.0
+            addCushion(
+                alongX = false, sign = sign, innerPos = innerPos, outerPos = sign * PoolSpec.VIS_L.toFloat(),
+                a0Inner = (-endCut).toFloat(), a0Outer = (-endCut - dirA * cornerJawBevel).toFloat(),
+                a1Inner = endCut.toFloat(), a1Outer = (endCut + dirA * cornerJawBevel).toFloat(),
+            )
         }
         return mb.build()
     }
