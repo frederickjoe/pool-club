@@ -46,6 +46,8 @@ data class PoolSnapshot(
     val topTip: Float,
     /** 仅当瞄准且开启辅助线时非空。 */
     val guide: GuideSnap?,
+    /** 当前是否处于球滚动阶段（MOVING）：第三人称轨道中心此时冻结，停止后再平滑跟随母球。 */
+    val isMoving: Boolean,
     /** 每次出杆自增；GL 侧检测到递增后播放出杆动画。 */
     val shotSeq: Int,
     val shotCueX: Float,

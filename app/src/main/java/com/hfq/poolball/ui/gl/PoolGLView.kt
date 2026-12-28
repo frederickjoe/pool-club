@@ -51,7 +51,13 @@ class PoolGLView(
                 onAimDrag = { dx -> onAimDrag?.invoke(dx) },
                 cameraMatrices = {
                     val aspect = width.toFloat() / height.coerceAtLeast(1).toFloat()
-                    PoolCamera.buildFrame(camera.renderPose, camera.renderFirstPerson, renderer.latestSnapshot, aspect)
+                    PoolCamera.buildFrame(
+                        camera.renderPose,
+                        camera.renderFirstPerson,
+                        renderer.latestSnapshot,
+                        aspect,
+                        camera.renderOrbitTarget,
+                    )
                 },
             ),
         )
@@ -60,6 +66,7 @@ class PoolGLView(
     fun updateSnapshot(snapshot: PoolSnapshot) {
         interaction = snapshot.interaction
         renderer.latestSnapshot = snapshot
+        camera.onSnapshot(snapshot)
         requestRender()
     }
 

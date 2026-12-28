@@ -82,7 +82,7 @@ object PoolCamera {
      * 第三人称轨道相机的旋转中心：随母球（或自由球放置预览）位置做 90% 靠拢，
      * 保留少量球台基准偏移，保证围绕球台旋转/缩放时母球始终留在视野中。
      */
-    private fun orbitTarget(snap: PoolSnapshot?): Vec3 {
+    fun orbitTargetFor(snap: PoolSnapshot?): Vec3 {
         if (snap == null) return target
         // 自由球放置阶段相机保持球台基准中心，避免拖动预览时相机跟随造成指针映射反馈漂移
         if (snap.ghostCue != null) return target
@@ -125,7 +125,13 @@ object PoolCamera {
      * - 第一人称击球/球滚动/对手回合：冻结在最近一次击球站位，沿击球方向观看，避免镜头跟着球飞；
      * - 否则使用轨道相机。
      */
-    fun buildFrame(pose: CameraPose, firstPerson: Boolean, snap: PoolSnapshot?, aspect: Float): CameraMatrices {
+    fun buildFrame(
+        pose: CameraPose,
+        firstPerson: Boolean,
+        snap: PoolSnapshot?,
+        aspect: Float,
+        orbitTarget: Vec3 = orbitTargetFor(snap),
+    ): CameraMatrices {
         if (firstPerson && snap != null) {
             val g = snap.ghostCue
             if (g != null) {
@@ -142,7 +148,7 @@ object PoolCamera {
                 return buildFirstPerson(snap.shotCueX, snap.shotCueZ, snap.shotDirX, snap.shotDirZ, aspect)
             }
         }
-        return build(pose, aspect, orbitTarget(snap))
+        return build(pose, aspect, orbitTarget)
     }
 
     /**
@@ -187,8 +193,80 @@ class CameraController {
     var renderFirstPerson: Boolean = false
         private set
 
+    /** 第三人称当前使用的轨道中心（GL 线程读取；主线程平滑更新）。 */
+    @Volatile
+    var renderOrbitTarget: Vec3 = PoolCamera.target
+        private set
+
     var onChanged: (() -> Unit)? = null
     private var resetAnimator: ValueAnimator? = null
+    private var targetAnimator: ValueAnimator? = null
+    private var givenFirstSnapshot = false
+    private var wasMoving = false
+    private var targetAnimEnd: Vec3 = PoolCamera.target
+
+    private fun distSq(a: Vec3, b: Vec3): Float {
+        val dx = a.x - b.x
+        val dz = a.z - b.z
+        return dx * dx + dz * dz
+    }
+
+    private fun snapOrbitTarget(v: Vec3) {
+        renderOrbitTarget = Vec3(v.x, PoolCamera.target.y, v.z)
+        targetAnimEnd = renderOrbitTarget
+    }
+
+    /**
+     * 每帧 UI 快照到达时更新第三人称轨道中心：
+     * - 球滚动期间（MOVING）完全冻结中心，镜头不跟随母球；
+     * - 球停止后再以 560ms 缓动平滑移动到新的母球位置（自由球放置阶段回到球台基准中心）；
+     * - 首次快照直接对齐，避免启动/读档时镜头从默认点漂移。
+     */
+    fun onSnapshot(snap: PoolSnapshot) {
+        if (!givenFirstSnapshot) {
+            givenFirstSnapshot = true
+            wasMoving = snap.isMoving
+            targetAnimator?.cancel()
+            targetAnimator = null
+            snapOrbitTarget(PoolCamera.orbitTargetFor(snap))
+            return
+        }
+        if (snap.isMoving) {
+            // 滚动期间取消尚未完成的移动并冻结在当前位置
+            targetAnimator?.cancel()
+            targetAnimator = null
+            if (!wasMoving) {
+                targetAnimEnd = renderOrbitTarget
+            }
+            wasMoving = true
+            return
+        }
+        wasMoving = false
+        val desired = PoolCamera.orbitTargetFor(snap)
+        if (distSq(desired, targetAnimEnd) < 1e-7f) return
+        animateOrbitTargetTo(Vec3(desired.x, PoolCamera.target.y, desired.z))
+    }
+
+    private fun animateOrbitTargetTo(end: Vec3) {
+        targetAnimator?.cancel()
+        val start = renderOrbitTarget
+        targetAnimEnd = end
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 560L
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                renderOrbitTarget = Vec3(
+                    start.x + (end.x - start.x) * t,
+                    PoolCamera.target.y,
+                    start.z + (end.z - start.z) * t,
+                )
+                onChanged?.invoke()
+            }
+        }
+        targetAnimator = animator
+        animator.start()
+    }
 
     fun setFirstPerson(enabled: Boolean) {
         if (firstPersonState.value == enabled) return

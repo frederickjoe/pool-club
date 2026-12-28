@@ -101,6 +101,7 @@ fun GameUi.toGlSnapshot(): PoolSnapshot {
         sideTip = sideTip,
         topTip = topTip,
         guide = if (humanAiming) guide else null,
+        isMoving = phase == Phase.MOVING,
         shotSeq = shotSeq,
         shotCueX = shotCueX,
         shotCueZ = shotCueZ,
