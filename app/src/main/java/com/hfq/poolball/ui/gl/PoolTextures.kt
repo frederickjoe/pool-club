@@ -808,20 +808,22 @@ object PoolTextures {
         val pixels = IntArray(w * h)
         val twoPi = 2.0 * PI
         // 预先按列计算木纹灰度（沿长度方向只有缓慢弯曲）
-        val dark = intArrayOf(126, 86, 46)
-        val mid = intArrayOf(178, 132, 78)
-        val light = intArrayOf(214, 172, 108)
+        // 枫木前肢：淡奶油色、细直顺纹、低对比（避免橙黄大波浪像塑料/蛇皮）
+        val dark = intArrayOf(178, 158, 130)
+        val mid = intArrayOf(210, 194, 166)
+        val light = intArrayOf(232, 220, 198)
         for (y in 0 until h) {
             val v = y.toDouble() / h
             for (x in 0 until w) {
                 val u = x.toDouble() / w
-                val warp = 0.06 * sin(twoPi * v * 2.0 + 0.4) + 0.025 * sin(twoPi * v * 5.0 + 1.3)
-                val g = (0.5 + 0.30 * sin(twoPi * ((u + warp) * 5.0)) +
-                    0.17 * sin(twoPi * ((u + warp * 1.4) * 11.0) + 0.8) +
-                    0.08 * sin(twoPi * ((u + warp * 2.0) * 23.0) + 2.1)).coerceIn(0.0, 1.0)
+                val warp = 0.018 * sin(twoPi * v * 2.0 + 0.4) + 0.008 * sin(twoPi * v * 5.0 + 1.3)
+                val g = (0.5 + 0.20 * sin(twoPi * ((u + warp) * 6.0)) +
+                    0.11 * sin(twoPi * ((u + warp * 1.3) * 13.0) + 0.8) +
+                    0.06 * sin(twoPi * ((u + warp * 1.7) * 27.0) + 2.1)).coerceIn(0.0, 1.0)
                 val t = g * g * (3.0 - 2.0 * g)
-                val base = if (t < 0.55) mix3(dark, mid, (t / 0.55).toFloat()) else mix3(mid, light, ((t - 0.55) / 0.45).toFloat())
-                val noise = (rnd.nextFloat() - 0.5f) * 7f
+                val tt = 0.5f + (t - 0.5f) * 0.72f
+                val base = if (tt < 0.55) mix3(dark, mid, (tt / 0.55).toFloat()) else mix3(mid, light, ((tt - 0.55) / 0.45).toFloat())
+                val noise = (rnd.nextFloat() - 0.5f) * 3.2f
                 pixels[y * w + x] = argb(
                     255,
                     ((base shr 16 and 0xFF) + noise).toInt(),

@@ -43,17 +43,17 @@ data class CameraMatrices(
 
 object PoolCamera {
     const val FOV_Y = 38f
-    const val FP_FOV_Y = 66f
+    const val FP_FOV_Y = 64f
     const val NEAR = 0.08f
     const val FAR = 45f
     val target = Vec3(-0.23f, 0.0f, 0.0f)
     val worldUp = Vec3(0f, 1f, 0f)
 
     // 第一人称：眼睛在母球后方、略高于球面，沿球杆方向看向前方。
-    private const val FP_BACK = 1.05f
-    private const val FP_EYE_H = 0.31f
-    private const val FP_AHEAD = 1.35f
-    private const val FP_TARGET_Y = -0.11f
+    private const val FP_BACK = 1.28f
+    private const val FP_EYE_H = 0.46f
+    private const val FP_AHEAD = 1.15f
+    private const val FP_TARGET_Y = 0.02f
 
     // 第三人称旋转中心向母球靠拢的比例（保留少量球桌基准偏移）
     private const val ORBIT_CUE_FOLLOW = 0.90f

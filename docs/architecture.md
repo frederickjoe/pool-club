@@ -111,7 +111,13 @@ app/src/main/java/com/hfq/poolball/
 - 母球使用偏冷白平衡 tint 抵消暖光，保持象牙白；幽灵母球复用同一 shader，半透明混合。
 - 球体网格 64×44 细分；仍使用四元数旋转矩阵 `T * R(q) * S(R)`，刷新率与物理姿态同步。
 
-## 球杆姿态
+## 球杆姿态与杆影
+
+- 真实比例：杆身总长 1.42m，握把 0.34m + 前肢 1.04m + 象牙白先角 0.028m + 蓝色巧粉皮头 0.012m（旧版先角 58mm/皮头 52mm 过长，已缩回真实比例）；皮头末端收圆（r .0061→.0048）。
+- 材质：枫木前肢使用淡奶油色低对比细直纹 `mapleBitmap()`、`mapleNormalBitmap()` 低 bump（0.30）与半哑光清漆（spec .52/coat .42/env .46）；握把深色亚麻纹、金属接牙环、象牙白先角与蓝色巧粉皮头。
+- 杆影 `appendCueShadow`：按三盏顶灯 L0/L1/L2 分别把杆身各点投影到台呢平面（`shadow = p + (p - L) * h/(Ly - h)`），影子随杆高离灯越远越偏移、越靠杆尾半影越宽更虚；每盏灯叠两层（外层宽而淡、内层较实），合成柔和真实多光源杆影，并限制在台呢可玩区域内，不飘到地毯/地板。
+
+## 球杆命中/出杆辅助
 
 - 瞄准/出杆的杆尖与母球间隙 `gap = 0.008 + 0.030·power`（米），出杆动画在 70ms 内从该位置加速到 0.004m 触球，再收杆抬起 0.09m。
 - 自适应仰角 `cueElevation`：从杆尖水平位置沿反向射线求离开木框内沿 `|x|=VIS_L / |z|=VIS_W` 的时刻 `t`，结合杆尖高度与木框/袋口圈顶面高度（杆半径 11.5mm + 4.5mm 间隙；袋口附近额外加高），求最小仰角；下限 5.5°、上限 58°，避免杆尾切进木框或袋口铜圈。
@@ -120,7 +126,7 @@ app/src/main/java/com/hfq/poolball/
 ## 相机与交互
 
 - 默认第三人称 `yaw=180°`（母球端看向摆球端）、`pitch=37°`、`distance=5.05m`、`FOV_Y=38°`、目标点 `(-0.23, 0, 0)`（把球台略微上移，露出更多球杆与近端袋口）。
-- **第一人称相机**（`PoolCamera.buildFirstPerson`）：机位在母球/放置预览后方 `FP_BACK=1.05m`、离台面 `FP_EYE_H=0.31m`；朝向为母球前方 `FP_AHEAD=1.35m`、`FP_TARGET_Y=-0.11m`（约下俯 10°），`FP_FOV_Y=66°`。视线水平投影与 `aimDir` 严格重合，因此瞄准/滑动时镜头与球杆方向始终一致。击球后（MOVING/AI 回合无 `aiming`/`ghostCue`）冻结在最近一次击球站位 `shotCue/shotDir` 观看球路，不跟随母球飞行；落袋/清台后回到第三人称。`CameraController.firstPersonState` 驱动顶部 `1P/3P` 按钮高亮与 GL `renderFirstPerson`，重置视角会退出第一人称。
+- **第一人称相机**（`PoolCamera.buildFirstPerson`）：机位在母球/放置预览后方 `FP_BACK=1.28m`、离台面 `FP_EYE_H=0.46m`；朝向为母球前方 `FP_AHEAD=1.15m`、`FP_TARGET_Y=0.02m`（约下俯 10°），`FP_FOV_Y=64°`；抬高机位让球杆不再像贴近镜头般粗大，同时保留母球/瞄准辅助线在画面中心的清晰构图。视线水平投影与 `aimDir` 严格重合，因此瞄准/滑动时镜头与球杆方向始终一致。击球后（MOVING/AI 回合无 `aiming`/`ghostCue`）冻结在最近一次击球站位 `shotCue/shotDir` 观看球路，不跟随母球飞行；落袋/清台后回到第三人称。`CameraController.firstPersonState` 驱动顶部 `1P/3P` 按钮高亮与 GL `renderFirstPerson`，重置视角会退出第一人称。
 - 屏幕→台面：用当前帧相机矩阵（第一人称用 `buildFrame` 同一矩阵）重建射线，与 `y=BALL_R` 水平面求交；PLACE 模式单指拖动自由球；第三人称下双指拖动旋转、捏合缩放，ORBIT_ONLY 模式单指拖动带惯性、双击复位；第一人称下轨道手势禁用，避免破坏“视角=球杆方向”。
 - **相对滑动瞄准**：AIM 模式单指按下不改变瞄准角，移动时以水平位移比例 `dx/width` 调 `PoolViewModel.rotateAimBySwipe`，整屏宽度旋转 `AIM_SWIPE_DEG=150°`（不再使用触点绝对定位）；`− / +` 每次微调 0.03°（`AIM_FINE_STEP_DEG=0.03`）。
 - **第三人称旋转中心随母球微调（带冻结与缓动）**：`PoolCamera.orbitTargetFor(snap)` 以球台基准点 `(-0.23, 0, 0)` 为底，按 `ORBIT_CUE_FOLLOW=0.90` 向母球位置靠拢（保留 10% 球台基准偏移）；`eyeOf / build / screenToPlane` 都使用 `CameraController.renderOrbitTarget`。`PoolGLView.updateSnapshot` 每次把快照交给 `CameraController.onSnapshot`：首次快照直接对齐；`snap.isMoving=true`（`Phase.MOVING`，球在滚动）时取消未完成的目标动画并把中心冻结在当前值，镜头绝不跟随滚动的母球；球停稳后若目标位置变化，用 560ms `DecelerateInterpolator(1.8)` 从当前位置平滑移动到新中心，期间由 `onChanged → requestRender` 自驱动渲染。自由球放置阶段保持基准中心，避免拖动全息母球时相机跟随造成指针映射反馈漂移；母球不在台面时回退到最近击球位置。任意 yaw/pitch 旋转与缩放时母球保持在画面中心附近（最远偏移约 0.15m，小于最小缩放距离 1.5m 时的半视宽 0.23m）。

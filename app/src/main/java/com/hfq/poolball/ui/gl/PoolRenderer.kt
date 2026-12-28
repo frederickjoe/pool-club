@@ -337,9 +337,9 @@ class PoolRenderer(
 
         cueGrip = uploadMesh(PoolMeshes.taperedCylinder(0.0148f, 0.0138f, 0.34f, 18, true, false))
         cueJoint = uploadMesh(PoolMeshes.taperedCylinder(0.0140f, 0.0140f, 0.026f, 18, false, false))
-        cueShaft = uploadMesh(PoolMeshes.taperedCylinder(0.0132f, 0.0068f, 0.97f, 18, false, false))
-        cueFerrule = uploadMesh(PoolMeshes.taperedCylinder(0.0066f, 0.0063f, 0.058f, 16, false, true))
-        cueTip = uploadMesh(PoolMeshes.taperedCylinder(0.0063f, 0.0056f, 0.052f, 16, false, true))
+        cueShaft = uploadMesh(PoolMeshes.taperedCylinder(0.0132f, 0.0062f, 1.040f, 18, false, false))
+        cueFerrule = uploadMesh(PoolMeshes.taperedCylinder(0.0063f, 0.0061f, 0.028f, 16, false, true))
+        cueTip = uploadMesh(PoolMeshes.taperedCylinder(0.0061f, 0.0048f, 0.012f, 16, false, true))
 
         val typeface = try {
             ResourcesCompat.getFont(context, R.font.display_serif)
@@ -1162,16 +1162,16 @@ class PoolRenderer(
         // 金属接牙环
         drawMesh(cueJoint, section(0.326f), tintR = 0.86f, tintG = 0.82f, tintB = 0.72f,
             spec = 0.95f, shininess = 44f, env = 1.0f, metal = 0.88f, coat = 0.5f)
-        // 枫木前肢（清漆抛光 + 顺纹木纹）
-        drawMesh(cueShaft, section(0.34f), tex = texMaple, useTex = true, tintR = 1.02f, tintG = 0.98f, tintB = 0.90f,
-            spec = 0.78f, shininess = 28f, env = 0.66f, coat = 0.78f,
-            normalTex = texMapleN, bump = 0.65f)
-        // 象牙白先角
-        drawMesh(cueFerrule, section(1.31f), tintR = 0.96f, tintG = 0.93f, tintB = 0.86f,
-            spec = 0.72f, shininess = 32f, env = 0.66f, coat = 0.70f)
-        // 蓝色巧粉皮头
-        drawMesh(cueTip, section(1.368f), tintR = 0.20f, tintG = 0.43f, tintB = 0.80f,
-            spec = 0.30f, shininess = 24f, env = 0.24f, coat = 0.10f)
+        // 枫木前肢（淡奶油枫木 + 细顺纹 + 柔和半哑光清漆）
+        drawMesh(cueShaft, section(0.34f), tex = texMaple, useTex = true, tintR = 1.0f, tintG = 0.99f, tintB = 0.97f,
+            spec = 0.52f, shininess = 26f, env = 0.46f, coat = 0.42f,
+            normalTex = texMapleN, bump = 0.30f)
+        // 象牙白先角（真实长度约 28mm）
+        drawMesh(cueFerrule, section(1.380f), tintR = 0.96f, tintG = 0.93f, tintB = 0.86f,
+            spec = 0.68f, shininess = 30f, env = 0.58f, coat = 0.58f)
+        // 蓝色巧粉皮头（真实长度约 12mm，圆润收口，不再是一大截蓝色圆柱）
+        drawMesh(cueTip, section(1.408f), tintR = 0.20f, tintG = 0.43f, tintB = 0.80f,
+            spec = 0.24f, shininess = 22f, env = 0.18f, coat = 0.10f)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
@@ -1282,52 +1282,67 @@ class PoolRenderer(
         val se = sin(p.elevation)
         val tipX = p.cueX - dx * (r + p.gap) + offX
         val tipZ = p.cueZ - dz * (r + p.gap) + offZ
-
-        // 合成顶灯位置（按距离加权），杆影向远离灯的一侧偏移
-        val lampX = floatArrayOf(-0.74f, 0.02f, 0.74f)
-        val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
-        var awx = 0f
-        var awz = 0f
-        var wsum = 0f
-        for (i in 0..2) {
-            val ddx = p.cueX - lampX[i]
-            val ddz = p.cueZ - lampZ[i]
-            val w = 1f / (ddx * ddx + ddz * ddz + 0.22f)
-            awx += lampX[i] * w
-            awz += lampZ[i] * w
-            wsum += w
-        }
-        val lx = awx / wsum
-        val lz = awz / wsum
-        val ldx = p.cueX - lx
-        val ldz = p.cueZ - lz
-        val ldist = hypot(ldx, ldz).coerceAtLeast(1e-4f)
-        val dlx = ldx / ldist
-        val dlz = ldz / ldist
-        val lampDist = ldist.coerceIn(0.18f, 1.65f)
-
-        // 杆尖附近与杆尾附近的杆身高度（离桌面的距离）
-        val tStart = 0.035f
-        val tEnd = 0.78f
+        val tipY = r + p.top * r + p.lift
         val footLen = CUE_LENGTH * ce
-        val hStart = r + se * CUE_LENGTH * tStart
-        val hEnd = r + se * CUE_LENGTH * tEnd
-        val lightH = 1.24f
-        val pushStart = (lampDist * hStart / (lightH - hStart)).coerceIn(0f, 0.13f)
-        val pushEnd = (lampDist * hEnd / (lightH - hEnd)).coerceIn(0f, 0.26f)
-        val ax = tipX - dx * footLen * tStart + dlx * pushStart
-        val az = tipZ - dz * footLen * tStart + dlz * pushStart
-        val bx = tipX - dx * footLen * tEnd + dlx * pushEnd
-        val bz = tipZ - dz * footLen * tEnd + dlz * pushEnd
-        val maxX = PoolSpec.PLAY_L.toFloat() - r
-        val maxZ = PoolSpec.PLAY_W.toFloat() - r
-        val seg = clipSegment(ax, az, bx, bz, -maxX, maxX, -maxZ, maxZ) ?: return
-        // 5 层叠加：外层淡而宽（半影），内层窄而深（本影）
-        val widths = floatArrayOf(0.100f, 0.078f, 0.058f, 0.042f, 0.028f)
-        val alphas = floatArrayOf(0.028f, 0.038f, 0.048f, 0.055f, 0.050f)
-        for (i in widths.indices) {
-            cb.line(seg[0], seg[1], seg[2], seg[3], 0.0013f + i * 0.000012f, widths[i],
-                floatArrayOf(0.0f, 0.012f, 0.008f, alphas[i]))
+
+        // 三盏顶灯分别投影：杆身圆柱越靠杆尾越高、影子离杆越远且半影越宽更虚
+        val lampX = floatArrayOf(-0.74f, 0.02f, 0.74f)
+        val lampY = floatArrayOf(1.22f, 1.34f, 1.22f)
+        val lampZ = floatArrayOf(0.12f, -0.06f, 0.12f)
+        val shadowCol = floatArrayOf(0.0f, 0.010f, 0.008f, 1f)
+        val steps = 14
+        val t0 = 0.02f
+        val t1 = 0.93f
+
+        fun cueRadiusAt(t: Float): Float = when {
+            t < 0.30f -> lerp(0.0058f, 0.0130f, t / 0.30f)
+            else -> lerp(0.0130f, 0.0148f, ((t - 0.30f) / 0.70f).coerceIn(0f, 1f))
+        }
+        fun songPoint(t: Float, li: Int): Pair<Float, Float> {
+            val hx = tipX - dx * footLen * t
+            val hz = tipZ - dz * footLen * t
+            val hy = (tipY + se * CUE_LENGTH * t).coerceAtMost(lampY[li] - 0.15f)
+            val k = hy / (lampY[li] - hy)
+            return (hx + (hx - lampX[li]) * k) to (hz + (hz - lampZ[li]) * k)
+        }
+        val maxX = PoolSpec.PLAY_L.toFloat() - 0.004f
+        val maxZ = PoolSpec.PLAY_W.toFloat() - 0.004f
+        fun addTaperedStrip(lightIdx: Int, widthScale: Float, alpha: Float) {
+            val pts = Array(steps + 1) { i ->
+                val t = lerp(t0, t1, i.toFloat() / steps)
+                val (x, z) = songPoint(t, lightIdx)
+                val h = (tipY + se * CUE_LENGTH * t).coerceAtLeast(0.02f)
+                val rad = cueRadiusAt(t)
+                val halfW = (rad * 1.35f + 0.0032f + 0.028f * h) * widthScale
+                Triple(x to z, halfW, t)
+            }
+            for (i in 0 until steps) {
+                val (c0, w0, _) = pts[i]
+                val (c1, w1, _) = pts[i + 1]
+                val mx = (c0.first + c1.first) * 0.5f
+                val mz = (c0.second + c1.second) * 0.5f
+                // 只画在台呢可玩区域内（后续库边/木框覆盖孔边），避免影子飘到地毯/地板
+                if (kotlin.math.abs(mx) > maxX || kotlin.math.abs(mz) > maxZ) continue
+                var tx = c1.first - c0.first; var tz = c1.second - c0.second
+                val l = hypot(tx, tz)
+                if (l < 1e-5f) continue
+                tx /= l; tz /= l
+                val nx = -tz; val nz = tx
+                val y = 0.0014f
+                val col = floatArrayOf(shadowCol[0], shadowCol[1], shadowCol[2], alpha)
+                cb.quad(
+                    c0.first + nx * w0, y, c0.second + nz * w0,
+                    c1.first + nx * w1, y, c1.second + nz * w1,
+                    c1.first - nx * w1, y, c1.second - nz * w1,
+                    c0.first - nx * w0, y, c0.second - nz * w0,
+                    col,
+                )
+            }
+        }
+        for (li in 0..2) {
+            // 外层宽而淡的半影 + 内层较实本影，三灯叠加形成柔和真实投影
+            addTaperedStrip(li, 1.85f, 0.060f)
+            addTaperedStrip(li, 1.0f, 0.125f)
         }
     }
 
