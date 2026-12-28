@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -393,34 +392,23 @@ fun ControlPanel(
     onSpin: (Float, Float) -> Unit,
     onShoot: () -> Unit,
     onConfirmPlacement: () -> Unit,
+    onSpinDragging: (Boolean) -> Unit,
 ) {
     val humanTurn = game.currentPlayer == Players.HUMAN
-    var spinDragging by remember { mutableStateOf(false) }
-    val aiming = game.phase == Phase.AIM && humanTurn
     Box(Modifier.fillMaxWidth()) {
         when {
             game.phase == Phase.PLACE_CUE && humanTurn -> PlaceCueControls(game, onConfirmPlacement)
-            aiming -> AimControls(
+            game.phase == Phase.AIM && humanTurn -> AimControls(
                 game = game,
                 onAimLeft = onAimLeft,
                 onAimRight = onAimRight,
                 onSpin = onSpin,
                 onShoot = onShoot,
-                onSpinDragging = { spinDragging = it },
+                onSpinDragging = onSpinDragging,
             )
             game.phase == Phase.AI_THINKING -> ThinkingStrip(game)
             game.phase == Phase.MOVING -> MovingStrip()
             else -> ThinkingStrip(game)
-        }
-        // 手指按住旋转盘时，在旋转盘上方弹出放大镜，避免红点被手指完全遮住
-        if (spinDragging && aiming) {
-            SpinLoupe(
-                side = game.sideTip,
-                top = game.topTip,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = 0.dp, y = (-148).dp),
-            )
         }
     }
 }
@@ -853,7 +841,7 @@ private fun DrawScope.drawSpinVisual(cx: Float, cy: Float, ballR: Float, side: F
  * 用更大的母球和带白边的红点显示当前击球点，避免手指遮挡。
  */
 @Composable
-private fun SpinLoupe(side: Float, top: Float, modifier: Modifier = Modifier) {
+fun SpinLoupe(side: Float, top: Float, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier

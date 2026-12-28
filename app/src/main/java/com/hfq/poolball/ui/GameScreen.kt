@@ -71,6 +71,7 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
     var showLog by remember { mutableStateOf(false) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showRerackConfirm by remember { mutableStateOf(false) }
+    var spinDragging by remember { mutableStateOf(false) }
 
     val banner = game.banner
     LaunchedEffect(banner?.id) {
@@ -162,7 +163,19 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
                     onSpin = { s, t -> vm.setSpin(s, t) },
                     onShoot = { vm.shoot() },
                     onConfirmPlacement = { vm.confirmPlacement() },
+                    onSpinDragging = { spinDragging = it },
                 )
+            }
+            // 旋转盘放大镜独立于底部操作区布局：弹出时不会把底部控件顶上去
+            if (spinDragging && game.phase == Phase.AIM && game.currentPlayer == Players.HUMAN) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .navigationBarsPadding()
+                        .padding(start = 4.dp, bottom = 122.dp),
+                ) {
+                    SpinLoupe(side = game.sideTip, top = game.topTip)
+                }
             }
         }
 

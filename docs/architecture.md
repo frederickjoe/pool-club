@@ -117,7 +117,7 @@ app/src/main/java/com/hfq/poolball/
 - 屏幕→台面：用当前帧相机矩阵（第一人称用 `buildFrame` 同一矩阵）重建射线，与 `y=BALL_R` 水平面求交；PLACE 模式单指拖动自由球；第三人称下双指拖动旋转、捏合缩放，ORBIT_ONLY 模式单指拖动带惯性、双击复位；第一人称下轨道手势禁用，避免破坏“视角=球杆方向”。
 - **相对滑动瞄准**：AIM 模式单指按下不改变瞄准角，移动时以水平位移比例 `dx/width` 调 `PoolViewModel.rotateAimBySwipe`，整屏宽度旋转 `AIM_SWIPE_DEG=150°`（不再使用触点绝对定位）；`− / +` 每次微调 0.1°（`AIM_FINE_STEP_DEG=0.1`）。
 - 旋转方向：双指/单指向右拖动（dx>0）时 yaw 增大，相机向左绕台、画面跟随手指向右转；向左拖动则反向（`PoolOrbitTouchListener` 与 `PoolCamera.rotateByDrag` 使用同一符号约定）。
-- 旋转盘放大镜：`SpinPad` 按下时通过 `onDraggingChange` 通知 `ControlPanel`，在旋转盘上方弹出 `SpinLoupe`（放大母球 + 带白边红点 + 杆法文字）；松手时 `finally` 复位隐藏。
+- 旋转盘放大镜：`SpinPad` 按下时通过 `onDraggingChange` 上报 `GameScreen`，以根布局 `BottomStart` 独立浮层在旋转盘上方弹出 `SpinLoupe`（放大母球 + 带白边红点 + 杆法文字）；放大镜不参与 `ControlPanel` 测量，弹出/隐藏不会改变底部控件布局高度；松手时 `finally` 复位隐藏。
 - **右侧竖向力度滑杆** `VerticalPowerControl`：贴在屏幕右缘，向上滑动增大力度（1.0）、向下减小（0.04）；用 `awaitEachGesture { awaitFirstDown + drag }` 实现连续拖动，不依赖 Compose Slider 默认样式；仅在人类 AIM 阶段显示。
 - **底部浮动操作区**：去除整块操作面板背景，仅保留带文字阴影的目标/提示与浮动控件（左下 64dp 旋转盘、中间 ± 微调按钮、右下胶囊形击球按钮）；自由球/滚动/对手思考状态同样改为无底板浮动文字行，视觉区域尽量让给球桌。
 
