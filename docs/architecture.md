@@ -8,7 +8,8 @@ app/src/main/java/com/hfq/poolball/
 ├── game/PoolMatch.kt           # 八球规则状态机：球权、分组、犯规、自由球、8 号胜负、日志、存档 JSON
 ├── ai/PoolAi.kt                # 三档 AI：几何候选 + 物理推演 + 走位/安全球 + 自由球摆放
 ├── data/
-│   ├── CareerStats.kt          # 生涯战绩纯数据与 JSON
+│   ├── CareerStats.kt          # 生涯战绩与 AppSettings 数据类
+│   ├── TableTheme.kt           # 4 套球桌/球杆主题枚举与设置预览色
 │   ├── PoolStore.kt            # SharedPreferences：设置/生涯/自动存档
 │   └── SoundFx.kt              # SoundPool 封装（程序化 WAV）
 ├── i18n/AppLocale.kt           # attachBaseContext 包装语言
@@ -23,8 +24,9 @@ app/src/main/java/com/hfq/poolball/
 │       ├── GlMath.kt           # 列主序矩阵、四元数→旋转矩阵
 │       ├── PoolCamera.kt       # 相机姿态/矩阵、屏幕→台面射线、CameraController、触摸手势
 │       ├── PoolMeshes.kt       # 球体、倒角盒、圆环、圆台、木框圆角顶轨、库边、袋口等网格
-│       ├── PoolTextures.kt     # 程序化贴图（台呢/木纹/地板/地毯/皮革/枫木/球面/阴影）
-│       ├── PoolSnapshot.kt     # GL 帧快照数据类
+│       ├── PoolTextures.kt     # 程序化贴图（台呢/木纹/地板/地毯/皮革/枫木/球面/阴影，支持主题）
+│       ├── TableThemes.kt      # 4 套主题配色规格（材质/灯光/球杆）
+│       ├── PoolSnapshot.kt     # GL 帧快照数据类（含 themeId/isReplay）
 │       ├── PoolGLView.kt       # GLSurfaceView + MSAA 4x 配置
 │       └── PoolRenderer.kt     # 着色器、灯光、阴影、球/球杆/辅助线/暗角渲染
 ├── PoolViewModel.kt            # 对局循环、输入、AI 调度、音效、战绩、自动存档、调试钩子
@@ -50,6 +52,7 @@ app/src/main/java/com/hfq/poolball/
 
 - `PoolViewModel` 是唯一可变状态持有者；UI 只读 `State<PoolUi>` 并回调 VM 方法。
 - 对局循环：`viewModelScope` 常驻协程每 ~8ms 检查，前景且 `Phase.MOVING` 时把真实经过时间喂给 `PoolMatch.advance(dt)`（内部固定 480Hz 累加器）；每 ~16ms 发布一次 UI/GL 快照，保证球运动流畅。
+- **精彩回放（只读录像）**：`Phase.MOVING` 期间 VM 约每 24ms 记录一帧 `ReplayFrame(t, ballsSnapshot)`，开球前/一杆结算时补首尾帧，形成 `ReplayRecording(frames, duration, pottedCount)`；每杆写入 `lastReplay`，并按进球数与制胜球评分保存 `bestReplay`。菜单/结算触发 `playLastReplay/playBestReplay` 后 `replayPlayback` 启动时间轴（默认 0.5×，可循环 0.5×/0.25×/1×），ticker 只推进回放时钟并发布 `PoolUi.replay = ReplayUi`；`sampleReplay` 在相邻录像帧间线性插值位置/速度并对四元数做 nlerp，落袋/下落帧不插值。回放期间不调用 `PoolMatch.advance`、不推进 AI 思考（若在 AI_THINKING 中进入会先取消 aiJob，退出时重新 `scheduleAiTurn`），不改写对局与存档；`ReplayUi.toGlSnapshot()` 生成 `isReplay=true, isMoving=true, interaction=ORBIT_ONLY` 的只读快照，`PoolRenderer` 跳过球杆出杆动画与球杆绘制，`PoolCamera.buildFrame` 忽略 1P 强制第三人称轨道，`CameraController.interactingReplay` 允许旋转/缩放。
 - AI 在 `Dispatchers.Default` 对 `match.deepCopy(silent=true)` 做规划与推演，主线程只做最终核对（`serial`/`shotCount`/阶段）并应用方案；切后台取消 AI 任务，回前台按存档重新规划。
 - 音效：物理层在 `collectSounds=true` 时写入 `PhysicsSound` 列表，VM 每帧 drain 并按强度排序最多播放 5 个；AI 推演副本 `collectSounds=false`。播放音量：球碰球 `0.98·i^1.5`（物理强度 `i=clamp(-vn/5, 0.02..1)`，慢速轻碰很轻、快速撞击才响；播放速率 `0.94+0.14·i`），撞库 `0.36+0.64·i`（撞库录音偏中低频，抬高音量以匹配球碰球响度），击球 `0.42+0.52·i`，落袋静音。
 
@@ -106,7 +109,8 @@ app/src/main/java/com/hfq/poolball/
 **球体专用 `ballProg`（线性空间 PBR 风格）**：
 - 球面贴图按 sRGB→线性（`pow(tex, 2.2)`）后参与光照，输出走 ACES 影调映射 + gamma，获得高对比、饱和但不过曝的漆面球。
 - 场景改为**单一大型平面顶灯**（中心 `(0,1.36,0)`，约 1.32m×0.48m）：通用 lit shader 用 3×3 面积采样平均得到宽阔柔和光池；球体 shader 用中心方向 + 宽热核/中光斑/大光晕近似大面光源倒影，反射光比漫射光更接近白色。
-- 环境反射来自 `PoolTextures.envBitmap()` 生成的 1024×512 等距柱状环境贴图（`uEnvTex`，纹理单元 1）：上半球为暗色天花 + 单个大的暖色矩形灯罩 + 天花梁剪影 + 两侧壁灯，下半球为绿色台呢倒影；`atan(R.z, -R.x)` 对齐反射方位，配合 Schlick Fresnel 产生边缘高光/绿色台呢反射。
+- 环境反射来自 `PoolTextures.envBitmap(theme)` 生成的 1024×512 等距柱状环境贴图（`uEnvTex`，纹理单元 1）：上半球为暗色天花 + 单个大的暖色矩形灯罩 + 天花梁剪影 + 两侧壁灯，下半球为台呢倒影；`atan(R.z, -R.x)` 对齐反射方位，配合 Schlick Fresnel 产生边缘高光/台呢反射。配色由主题决定。
+- **主题系统（球桌与球杆）**：`data/TableTheme.kt` 定义 4 套主题 id（`classic/midnight/neon/cherry`）及设置预览色，`AppSettings.theme` 持久化到 `poolball_prefs.table_theme`（旧设置缺省经典黑胡桃）；`TableThemes.kt` 为每套主题提供 `TableThemeSpec`（台呢/纤维/织线、木纹/地板/枫木三档色、地毯 8 色、环境渐变/灯罩/壁灯/台呢反光色、顶灯与球面光色、清屏色、台呢绒光、地板/地毯 tint、球杆 5 段与巧粉配色）。`PoolSnapshot.themeId` 随快照传入 GL；`PoolRenderer.applyThemeIfNeeded` 检测到变化时在 GL 线程删除旧彩色贴图，重新生成并上传木纹/台呢/库边绒布/地板/地毯/环境/枫木贴图（法线贴图共用），同时逐帧更新灯光色、球面光色、清屏色、绒光/sheen、地板/地毯/巧粉与球杆 5 段着色。主题只影响渲染，不触碰物理、规则与存档对局数据。
 - 底接触 AO（球心高度推 `bottomAO`）与邻球接触 AO（光栅化前按 2R+5.2cm 内邻球方向/数量算 `uNeighborDir/uNeighborAO/uNeighborShade`）同时削弱漫射与环境光，邻球接触面与球堆缝隙更暗、更立体。
 - 母球使用偏冷白平衡 tint 抵消暖光，保持象牙白；幽灵母球复用同一 shader，半透明混合。
 - 球体网格 64×44 细分；仍使用四元数旋转矩阵 `T * R(q) * S(R)`，刷新率与物理姿态同步。
@@ -126,6 +130,7 @@ app/src/main/java/com/hfq/poolball/
 ## 相机与交互
 
 - 默认第三人称 `yaw=180°`（母球端看向摆球端）、`pitch=37°`、`distance=5.05m`、`FOV_Y=38°`、目标点 `(-0.23, 0, 0)`（把球台略微上移，露出更多球杆与近端袋口）。
+- **回放相机**：`PoolCamera.buildFrame` 在 `snap.isReplay=true` 时跳过 1P 分支回到第三人称轨道；`PoolGLView.updateSnapshot` 同步 `camera.interactingReplay`，回放中即使此前是 1P 也允许单指旋转/双指缩放，退出回放后自动恢复原 1P 状态；回放快照 `isMoving=true` 冻结轨道中心，不追逐回放中滚动的球。
 - **第一人称相机**（`PoolCamera.buildFirstPerson`）：机位在母球/放置预览后方 `renderFpBack`（默认 `FP_BACK=1.28m`，双指捏合可调 `0.72m~2.35m`）、离台面 `FP_EYE_H=0.46m`；朝向为母球前方 `FP_AHEAD=1.15m`、`FP_TARGET_Y=0.02m`（约下俯 10°），`FP_FOV_Y=64°`；抬高机位让球杆不再像贴近镜头般粗大，同时保留母球/瞄准辅助线在画面中心的清晰构图。第一人称下双指只改变机位距离，不旋转 yaw/pitch，保证视角始终与球杆方向一致；重置视角会同时把 1P 缩放复位到 1.28m。视线水平投影与 `aimDir` 严格重合，因此瞄准/滑动时镜头与球杆方向始终一致。击球后（MOVING/AI 回合无 `aiming`/`ghostCue`）冻结在最近一次击球站位 `shotCue/shotDir` 观看球路，不跟随母球飞行；落袋/清台后回到第三人称。`CameraController.firstPersonState` 驱动顶部 `1P/3P` 按钮高亮与 GL `renderFirstPerson`，重置视角会退出第一人称。
 - 屏幕→台面：用当前帧相机矩阵（第一人称用 `buildFrame` 同一矩阵）重建射线，与 `y=BALL_R` 水平面求交；PLACE 模式单指拖动自由球；第三人称下双指拖动旋转、捏合缩放，ORBIT_ONLY 模式单指拖动带惯性、双击复位；第一人称下禁用旋转/惯性，双指捏合只调整机位后移距离（`renderFpBack`，0.72m~2.35m），保持“视角=球杆方向”。
 - **相对滑动瞄准**：AIM 模式单指按下不改变瞄准角，移动时以水平位移比例 `dx/width` 调 `PoolViewModel.rotateAimBySwipe`，整屏宽度旋转 `AIM_SWIPE_DEG=150°`（不再使用触点绝对定位）；底部 `< / >` 按钮单击微调 0.03°（`AIM_FINE_STEP_DEG=0.03`），`LaunchedEffect(pressed)` 在按住 280ms 后每 50ms 连续触发一次，支持连续变化。

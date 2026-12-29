@@ -21,6 +21,7 @@ class PoolStore(context: Context) {
             difficulty = diff,
             practiceMode = prefs.getBoolean(KEY_PRACTICE, false),
             humanBreaks = prefs.getBoolean(KEY_HUMAN_BREAKS, true),
+            theme = TableTheme.fromId(prefs.getString(KEY_THEME, TableTheme.CLASSIC.id)).id,
         )
     }
 
@@ -32,6 +33,7 @@ class PoolStore(context: Context) {
             .putString(KEY_DIFFICULTY, s.difficulty.name)
             .putBoolean(KEY_PRACTICE, s.practiceMode)
             .putBoolean(KEY_HUMAN_BREAKS, s.humanBreaks)
+            .putString(KEY_THEME, TableTheme.fromId(s.theme).id)
             .apply()
     }
 
@@ -74,6 +76,7 @@ class PoolStore(context: Context) {
         const val KEY_DIFFICULTY = "selected_difficulty"
         const val KEY_PRACTICE = "selected_practice"
         const val KEY_HUMAN_BREAKS = "human_breaks"
+        const val KEY_THEME = "table_theme"
         const val KEY_CAREER = "career_stats_v1"
         const val KEY_SAVED_GAME = "saved_game_v1"
     }

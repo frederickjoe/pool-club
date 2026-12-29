@@ -212,6 +212,8 @@ class PoolRenderer(
     private var ready = false
     private var viewW = 1
     private var viewH = 1
+    private var themeSpec: TableThemeSpec = TableThemes.CLASSIC
+    private var displayTypeface: Typeface? = null
 
     private lateinit var litProg: GlProgram
     private lateinit var ballProg: GlProgram
@@ -347,22 +349,18 @@ class PoolRenderer(
             null
         } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
 
-        texWood = PoolTextures.upload(PoolTextures.woodBitmap(), true, true)
+        displayTypeface = typeface
+        themeSpec = TableThemes.spec(null)
         texWoodN = PoolTextures.upload(PoolTextures.woodNormalBitmap(), true, true)
-        texFloor = PoolTextures.upload(PoolTextures.floorBitmap(), true, true)
-        texRug = PoolTextures.upload(PoolTextures.rugBitmap(), false, false)
         texLeather = PoolTextures.upload(PoolTextures.leatherBitmap(), true, true)
-        texMaple = PoolTextures.upload(PoolTextures.mapleBitmap(), true, true)
         texMapleN = PoolTextures.upload(PoolTextures.mapleNormalBitmap(), true, true)
-        texEnv = PoolTextures.upload(PoolTextures.envBitmap(), true, false)
         texFeltN = PoolTextures.upload(PoolTextures.feltNormalBitmap(), true, true)
         texShadowTable = PoolTextures.upload(PoolTextures.tableShadowBitmap(), false, false)
-        texCloth = PoolTextures.upload(PoolTextures.clothBitmap(), true, true)
-        texFelt = PoolTextures.upload(PoolTextures.feltBitmap(typeface), false, false)
         texShadowBall = PoolTextures.upload(PoolTextures.shadowBitmap(128, 0.90f, 0.75f), false, false, mipmaps = false)
         texShadowFloor = PoolTextures.upload(PoolTextures.shadowBitmap(256, 0.76f, 1.30f), false, false, mipmaps = false)
         texPocketInner = PoolTextures.upload(PoolTextures.pocketInteriorBitmap(), true, true)
         texPocketCut = PoolTextures.upload(PoolTextures.pocketCutMaskBitmap(), false, false, mipmaps = false)
+        uploadThemeTextures(themeSpec)
         for (i in 0 until 16) {
             ballTex[i] = PoolTextures.upload(PoolTextures.ballBitmap(i, typeface), true, false)
         }
@@ -402,6 +400,28 @@ class PoolRenderer(
         ready = true
     }
 
+    /** 上传主题相关彩色贴图（木纹/台呢/库边/地板/地毯/环境反射/枫木）；切换主题时重新生成。 */
+    private fun uploadThemeTextures(spec: TableThemeSpec) {
+        val tf = displayTypeface ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        texWood = PoolTextures.upload(PoolTextures.woodBitmap(spec), true, true)
+        texFloor = PoolTextures.upload(PoolTextures.floorBitmap(spec), true, true)
+        texRug = PoolTextures.upload(PoolTextures.rugBitmap(spec), false, false)
+        texMaple = PoolTextures.upload(PoolTextures.mapleBitmap(spec), true, true)
+        texEnv = PoolTextures.upload(PoolTextures.envBitmap(spec), true, false)
+        texCloth = PoolTextures.upload(PoolTextures.clothBitmap(spec), true, true)
+        texFelt = PoolTextures.upload(PoolTextures.feltBitmap(tf, spec), false, false)
+    }
+
+    private fun applyThemeIfNeeded(id: String?) {
+        val spec = TableThemes.spec(id)
+        if (spec.id == themeSpec.id) return
+        themeSpec = spec
+        val old = intArrayOf(texWood, texFloor, texRug, texEnv, texCloth, texFelt, texMaple)
+        GLES30.glDeleteTextures(old.size, old, 0)
+        uploadThemeTextures(spec)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
     private fun uploadMesh(data: MeshData): GlMesh {
         val ids = IntArray(3)
         GLES30.glGenVertexArrays(1, ids, 0)
@@ -426,8 +446,10 @@ class PoolRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         if (!ready) return
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val snap = latestSnapshot
+        applyThemeIfNeeded(snap?.themeId)
+        GLES30.glClearColor(themeSpec.clearColor[0], themeSpec.clearColor[1], themeSpec.clearColor[2], 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val now = System.nanoTime()
         val pose = camera.renderPose
         val aspect = viewW.toFloat() / viewH.coerceAtLeast(1).toFloat()
@@ -509,7 +531,7 @@ class PoolRenderer(
         litProg.setVec3("uCamPos", cam.eye.x, cam.eye.y, cam.eye.z)
         // 单个大平面顶灯（宽 1.32m × 深 0.48m，离台面约 1.36m）：统一光源，投下单一柔和阴影
         litProg.setVec3("uL0", 0f, 1.36f, 0f)
-        litProg.setVec3("uLightColor", 0.86f, 0.79f, 0.67f)
+        litProg.setVec3("uLightColor", themeSpec.lightColor[0], themeSpec.lightColor[1], themeSpec.lightColor[2])
         litProg.setInt("uTex", 0)
         litProg.setInt("uNormalTex", 2)
         litProg.setInt("uCutMask", 3)
@@ -593,14 +615,14 @@ class PoolRenderer(
         val floorModel = mul(t(0f, PoolSpec.FLOOR_Y.toFloat(), 0f), s(7f, 1f, 7f))
         drawMesh(
             plane, floorModel, tex = texFloor, useTex = true,
-            tintR = 0.92f, tintG = 0.88f, tintB = 0.84f,
+            tintR = themeSpec.floorTint[0], tintG = themeSpec.floorTint[1], tintB = themeSpec.floorTint[2],
             spec = 0.34f, shininess = 30f, uvScaleU = 9f, uvScaleV = 9f,
             env = 0.52f, coat = 0.28f, fog = 1f,
         )
         val rugModel = mul(t(0f, PoolSpec.FLOOR_Y.toFloat() + 0.004f, 0f), s(2.55f, 1f, 1.75f))
         drawMesh(
             plane, rugModel, tex = texRug, useTex = true,
-            tintR = 2.85f, tintG = 2.65f, tintB = 2.5f,
+            tintR = themeSpec.rugTint[0], tintG = themeSpec.rugTint[1], tintB = themeSpec.rugTint[2],
             spec = 0.06f, shininess = 10f, env = 0.02f,
         )
     }
@@ -642,10 +664,12 @@ class PoolRenderer(
         }
         // 台呢：绒布微织纹法线 + 掠射绒光（velvet sheen）+ 细纤维贴图
         val feltModel = s(PoolSpec.VIS_L.toFloat(), 1f, PoolSpec.VIS_W.toFloat())
-        drawMesh(plane, feltModel, tex = texFelt, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
+        drawMesh(plane, feltModel, tex = texFelt, useTex = true,
+            tintR = themeSpec.feltTint[0], tintG = themeSpec.feltTint[1], tintB = themeSpec.feltTint[2],
             spec = 0.032f, shininess = 10f, env = 0.025f,
             normalTex = texFeltN, bump = 0.42f, nrmScaleU = 16f, nrmScaleV = 8f,
-            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f,
+            sheen = 0.44f, sheenPower = 3.0f,
+            sheenR = themeSpec.feltSheen[0], sheenG = themeSpec.feltSheen[1], sheenB = themeSpec.feltSheen[2],
             cutPocket = true)
     }
 
@@ -659,13 +683,16 @@ class PoolRenderer(
             mul(t(-0.22f, PoolSpec.RAIL_TOP.toFloat() + 0.0105f, chalkZ), GlMath.rotationY(0.52f)),
             GlMath.rotationX(-0.06f),
         )
-        drawMesh(cubeChalk, chalkModel, tintR = 0.10f, tintG = 0.33f, tintB = 0.76f,
+        drawMesh(cubeChalk, chalkModel,
+            tintR = themeSpec.chalkTint[0], tintG = themeSpec.chalkTint[1], tintB = themeSpec.chalkTint[2],
             spec = 0.16f, shininess = 12f, env = 0.10f, coat = 0.05f)
         // 库边与台呢使用同一套绒布材质参数：同色绒布贴图 + 同密度织纹法线 + 同强度掠射绒光
-        drawMesh(cushions, GlMath.identity(), tex = texCloth, useTex = true, tintR = 0.94f, tintG = 0.97f, tintB = 0.95f,
+        drawMesh(cushions, GlMath.identity(), tex = texCloth, useTex = true,
+            tintR = themeSpec.feltTint[0], tintG = themeSpec.feltTint[1], tintB = themeSpec.feltTint[2],
             spec = 0.032f, shininess = 10f, env = 0.025f,
             normalTex = texFeltN, bump = 0.42f, nrmScaleU = 8f, nrmScaleV = 8f,
-            sheen = 0.44f, sheenPower = 3.0f, sheenR = 0.17f, sheenG = 0.33f, sheenB = 0.24f)
+            sheen = 0.44f, sheenPower = 3.0f,
+            sheenR = themeSpec.feltSheen[0], sheenG = themeSpec.feltSheen[1], sheenB = themeSpec.feltSheen[2])
     }
 
     /**
@@ -813,7 +840,7 @@ class PoolRenderer(
         ballProg.setMat4("uViewProj", frameViewProj)
         ballProg.setVec3("uCamPos", frameCamPos.x, frameCamPos.y, frameCamPos.z)
         ballProg.setVec3("uL0", 0f, 1.36f, 0f)
-        ballProg.setVec3("uBallLight", 1.0f, 0.86f, 0.68f)
+        ballProg.setVec3("uBallLight", themeSpec.ballLight[0], themeSpec.ballLight[1], themeSpec.ballLight[2])
         ballProg.setMat4("uModel", model)
         ballProg.setVec3("uTint", tintR, tintG, tintB)
         ballProg.setFloat("uAlpha", alpha)
@@ -985,6 +1012,10 @@ class PoolRenderer(
     }
 
     private fun updateShotAnim(snap: PoolSnapshot, now: Long) {
+        if (snap.isReplay) {
+            cueAnim = null
+            return
+        }
         if (lastShotSeq == -1) {
             lastShotSeq = snap.shotSeq
             return
@@ -1144,20 +1175,25 @@ class PoolRenderer(
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_FRONT)
         // 握把（深色亚麻缠线）
-        drawMesh(cueGrip, section(0f), tintR = 0.085f, tintG = 0.070f, tintB = 0.060f,
+        drawMesh(cueGrip, section(0f),
+            tintR = themeSpec.cueGrip[0], tintG = themeSpec.cueGrip[1], tintB = themeSpec.cueGrip[2],
             spec = 0.30f, shininess = 18f, env = 0.36f, coat = 0.12f)
         // 金属接牙环
-        drawMesh(cueJoint, section(0.326f), tintR = 0.86f, tintG = 0.82f, tintB = 0.72f,
+        drawMesh(cueJoint, section(0.326f),
+            tintR = themeSpec.cueJoint[0], tintG = themeSpec.cueJoint[1], tintB = themeSpec.cueJoint[2],
             spec = 0.95f, shininess = 44f, env = 1.0f, metal = 0.88f, coat = 0.5f)
-        // 枫木前肢（淡奶油枫木 + 细顺纹 + 柔和半哑光清漆）
-        drawMesh(cueShaft, section(0.34f), tex = texMaple, useTex = true, tintR = 1.0f, tintG = 0.99f, tintB = 0.97f,
+        // 枫木前肢（为主题可调的木色 + 细顺纹 + 柔和半哑光清漆）
+        drawMesh(cueShaft, section(0.34f), tex = texMaple, useTex = true,
+            tintR = themeSpec.cueShaft[0], tintG = themeSpec.cueShaft[1], tintB = themeSpec.cueShaft[2],
             spec = 0.52f, shininess = 26f, env = 0.46f, coat = 0.42f,
             normalTex = texMapleN, bump = 0.30f)
         // 象牙白先角（真实长度约 28mm）
-        drawMesh(cueFerrule, section(1.380f), tintR = 0.96f, tintG = 0.93f, tintB = 0.86f,
+        drawMesh(cueFerrule, section(1.380f),
+            tintR = themeSpec.cueFerrule[0], tintG = themeSpec.cueFerrule[1], tintB = themeSpec.cueFerrule[2],
             spec = 0.68f, shininess = 30f, env = 0.58f, coat = 0.58f)
-        // 蓝色巧粉皮头（真实长度约 12mm，圆润收口，不再是一大截蓝色圆柱）
-        drawMesh(cueTip, section(1.408f), tintR = 0.20f, tintG = 0.43f, tintB = 0.80f,
+        // 皮头（真实长度约 12mm，圆润收口）
+        drawMesh(cueTip, section(1.408f),
+            tintR = themeSpec.cueTip[0], tintG = themeSpec.cueTip[1], tintB = themeSpec.cueTip[2],
             spec = 0.24f, shininess = 22f, env = 0.18f, coat = 0.10f)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)

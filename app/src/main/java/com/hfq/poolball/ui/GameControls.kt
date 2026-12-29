@@ -25,13 +25,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -916,6 +919,8 @@ fun GameOverOverlay(
     game: GameUi,
     onPlayAgain: () -> Unit,
     onHome: () -> Unit,
+    canReplayBest: Boolean = false,
+    onReplayBest: () -> Unit = {},
 ) {
     val humanWon = game.winner == Players.HUMAN
     val shape = RoundedCornerShape(28.dp)
@@ -980,6 +985,15 @@ fun GameOverOverlay(
                 fontSize = 16.sp,
                 corner = 18.dp,
             )
+            if (canReplayBest) {
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton(
+                    text = stringResource(R.string.over_replay_best),
+                    onClick = onReplayBest,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 44.dp,
+                )
+            }
             Spacer(Modifier.height(10.dp))
             SecondaryButton(
                 text = stringResource(R.string.over_home),
@@ -1014,5 +1028,119 @@ private fun winReasonText(reason: WinReason?, humanWon: Boolean): String {
         WinReason.EIGHT_WITH_LAST_BALL -> stringResource(if (loserIsHuman) R.string.over_reason_last_you else R.string.over_reason_last_ai)
         WinReason.EIGHT_ON_FOUL -> stringResource(if (loserIsHuman) R.string.over_reason_foul_you else R.string.over_reason_foul_ai)
         null -> stringResource(if (humanWon) R.string.over_reason_legal_you else R.string.over_reason_legal_ai)
+    }
+}
+
+
+// ---------------------------------------------------------------- 精彩回放覆盖层
+
+/** 精彩回放覆盖层：顶部标题+退出，底部进度条/重播/慢动作倍率切换；中间留给球台自由旋转缩放。 */
+@Composable
+fun ReplayOverlay(
+    replay: ReplayUi,
+    onClose: () -> Unit,
+    onRestart: () -> Unit,
+    onCycleSpeed: () -> Unit,
+) {
+    val title = stringResource(if (replay.kind == 1) R.string.replay_best else R.string.replay_last)
+    val slow = stringResource(R.string.replay_slow)
+    val speedText = when (replay.speed) {
+        1f -> "1"
+        0.25f -> "0.25"
+        else -> "0.5"
+    }
+    val pillShape = RoundedCornerShape(50)
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(top = 6.dp, start = 12.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.width(42.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(Color(0xD90B1F17))
+                        .border(1.dp, PoolColors.Gold.copy(alpha = 0.65f), pillShape)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(PoolColors.Gold))
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = title, color = PoolColors.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            GlassIconButton(onClick = onClose, contentDescription = stringResource(R.string.cd_replay_close)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = null,
+                    tint = PoolColors.Gold,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.18f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(replay.progress.coerceIn(0f, 1f))
+                        .height(4.dp)
+                        .background(PoolColors.Gold),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                ReplayPillButton(text = stringResource(R.string.replay_restart), onClick = onRestart)
+                ReplayPillButton(text = "$speedText× · $slow", onClick = onCycleSpeed, highlight = true)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.replay_hint),
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 10.5.sp,
+                textAlign = TextAlign.Center,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1.5f), 4f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReplayPillButton(text: String, onClick: () -> Unit, highlight: Boolean = false) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .height(42.dp)
+            .clip(shape)
+            .background(if (highlight) PoolColors.Gold else Color(0xCC0B1F17))
+            .border(1.dp, if (highlight) Color.Transparent else Color.White.copy(alpha = 0.16f), shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (highlight) PoolColors.Ink else PoolColors.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }

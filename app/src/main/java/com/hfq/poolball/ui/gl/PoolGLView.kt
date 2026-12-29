@@ -66,6 +66,7 @@ class PoolGLView(
 
     fun updateSnapshot(snapshot: PoolSnapshot) {
         interaction = snapshot.interaction
+        camera.interactingReplay = snapshot.isReplay
         renderer.latestSnapshot = snapshot
         camera.onSnapshot(snapshot)
         requestRender()

@@ -25,6 +25,7 @@ import com.hfq.poolball.ui.Banner
 import com.hfq.poolball.ui.GameUi
 import com.hfq.poolball.ui.HomeUi
 import com.hfq.poolball.ui.PoolUi
+import com.hfq.poolball.ui.ReplayUi
 import com.hfq.poolball.ui.gl.BallSnap
 import com.hfq.poolball.ui.gl.GuideSnap
 import kotlinx.coroutines.Dispatchers
@@ -35,10 +36,30 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Random
 import kotlin.math.atan2
+import kotlin.math.max
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
+
+/** 一帧回放录像：时间（秒）与全部球的状态。 */
+private data class ReplayFrame(val t: Float, val balls: List<BallSnap>)
+
+/** 完整一杆录像：录制帧序列、总时长与进球数。 */
+private class ReplayRecording(
+    val frames: List<ReplayFrame>,
+    val duration: Float,
+    val pottedCount: Int,
+)
+
+/** 正在播放的回放状态。 */
+private class ReplayPlayback(
+    val recording: ReplayRecording,
+    val kind: Int,
+    var t: Float = 0f,
+    var speed: Float = 0.5f,
+    var finished: Boolean = false,
+)
 
 /** 供 GL 出杆动画使用的最近一次击球信息（击球瞬间的母球位置与方向）。 */
 private data class StrikeInfo(
@@ -81,6 +102,15 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
     private var bannerSeq: Long = 0L
     private var lastStrike: StrikeInfo? = null
     private var careerRecordedFor: Long = -1L
+
+    // 精彩回放：每杆自动录制球路，保留最近一杆与本局最佳进球
+    private var recFrames: MutableList<ReplayFrame>? = null
+    private var recTime: Float = 0f
+    private var recLastT: Float = -1f
+    private var lastReplay: ReplayRecording? = null
+    private var bestReplay: ReplayRecording? = null
+    private var bestReplayScore: Int = -1
+    private var replayPlayback: ReplayPlayback? = null
 
     private var aiJob: Job? = null
     @Volatile
@@ -129,6 +159,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ 恢复与循环
 
     private fun restoreSavedGame() {
+        clearReplayState()
         val saved = store.loadSavedMatch()
         if (saved != null && saved.winner == null) {
             match = saved
@@ -163,13 +194,41 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
                 val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.05)
                 last = now
                 if (!foreground) continue
-                val m = match ?: continue
                 if (screen != AppScreen.GAME) continue
+                val rp = replayPlayback
+                if (rp != null) {
+                    if (!rp.finished) {
+                        val next = rp.t + dt.toFloat() * rp.speed
+                        if (next >= rp.recording.duration) {
+                            rp.t = rp.recording.duration
+                            rp.finished = true
+                        } else {
+                            rp.t = next
+                        }
+                        if (rp.finished || now - lastPublishNanos >= 15_000_000L) publish()
+                    }
+                    continue
+                }
+                val m = match ?: continue
                 if (m.phase == Phase.MOVING) {
+                    if (recFrames == null) {
+                        recFrames = mutableListOf(ReplayFrame(0f, ballsSnapshot(m)))
+                        recTime = 0f
+                        recLastT = 0f
+                    }
                     val before = m.resultSeq
                     m.advance(dt)
+                    recTime += dt.toFloat()
+                    val frames = recFrames
+                    if (frames != null && recTime - recLastT >= 0.024f) {
+                        frames.add(ReplayFrame(recTime, ballsSnapshot(m)))
+                        recLastT = recTime
+                        // 最多保留约 30 秒录像（30fps），避免极端长时间滚动占用过多内存
+                        if (frames.size > 900) frames.removeAt(1)
+                    }
                     drainPhysicsSounds()
                     if (m.resultSeq != before) {
+                        finishShotRecording(m)
                         onShotResolved(m)
                         publish()
                     } else if (now - lastPublishNanos >= 15_000_000L) {
@@ -199,6 +258,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         screen = AppScreen.GAME
         banner = null
         lastStrike = null
+        clearReplayState()
         aimAngleRad = 0.0
         power = 0.62f
         sideTip = 0f
@@ -234,6 +294,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         screen = AppScreen.HOME
         banner = null
         lastStrike = null
+        clearReplayState()
         publish()
     }
 
@@ -378,6 +439,162 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ 精彩回放
+
+    private fun clearReplayState() {
+        recFrames = null
+        recTime = 0f
+        recLastT = -1f
+        lastReplay = null
+        bestReplay = null
+        bestReplayScore = -1
+        replayPlayback = null
+    }
+
+    private fun ballsSnapshot(m: PoolMatch): List<BallSnap> = m.world.balls.map { b ->
+        BallSnap(
+            id = b.id,
+            x = b.x.toFloat(), z = b.z.toFloat(),
+            qw = b.qw.toFloat(), qx = b.qx.toFloat(), qy = b.qy.toFloat(), qz = b.qz.toFloat(),
+            pocketed = b.pocketed, pocketIndex = b.pocketIndex,
+            // 下落开始瞬间需要保留入袋速度：falling 时用 pocketVx/Vz，pocketed 后仍可取入袋速度
+            vx = (if (b.pocketed) b.pocketVx else b.vx).toFloat(),
+            vz = (if (b.pocketed) b.pocketVz else b.vz).toFloat(),
+            falling = b.falling,
+        )
+    }
+
+    /** 一杆结束时补上最终静止帧，并更新最近一杆/本局最佳录像。 */
+    private fun finishShotRecording(m: PoolMatch) {
+        val frames = recFrames ?: return
+        recFrames = null
+        val finalBalls = ballsSnapshot(m)
+        val lastT = frames.last().t
+        val endT = max(recTime, lastT + 0.01f)
+        frames.add(ReplayFrame(endT, finalBalls))
+        var duration = endT
+        if (duration < 0.25f) {
+            duration = 0.25f
+            frames[frames.size - 1] = ReplayFrame(duration, finalBalls)
+        }
+        val potted = m.lastPotted.count { it in 1..15 }
+        val rec = ReplayRecording(frames.toList(), duration, potted)
+        lastReplay = rec
+        val score = potted * 10 + (if (m.phase == Phase.GAME_OVER && m.winner != null) 100 else 0)
+        if (score > bestReplayScore && (potted > 0 || score >= 100)) {
+            bestReplayScore = score
+            bestReplay = rec
+        }
+    }
+
+    fun playLastReplay() = startReplay(lastReplay, 0)
+
+    fun playBestReplay() = startReplay(bestReplay, 1)
+
+    private fun startReplay(rec: ReplayRecording?, kind: Int) {
+        val m = match ?: return
+        if (screen != AppScreen.GAME || rec == null || rec.frames.isEmpty() || m.phase == Phase.MOVING) return
+        if (m.phase == Phase.AI_THINKING) {
+            aiJob?.cancel()
+            aiJob = null
+        }
+        banner = null
+        replayPlayback = ReplayPlayback(rec, kind)
+        playClick()
+        publish()
+    }
+
+    fun restartReplay() {
+        val rp = replayPlayback ?: return
+        rp.t = 0f
+        rp.finished = false
+        playClick()
+        publish()
+    }
+
+    /** 慢动作倍率循环：0.5× → 0.25× → 1× → 0.5×。 */
+    fun cycleReplaySpeed() {
+        val rp = replayPlayback ?: return
+        rp.speed = when (rp.speed) {
+            0.5f -> 0.25f
+            0.25f -> 1f
+            else -> 0.5f
+        }
+        playClick()
+        publish()
+    }
+
+    fun stopReplay() {
+        if (replayPlayback == null) return
+        replayPlayback = null
+        playClick()
+        publish()
+        val m = match ?: return
+        if (screen == AppScreen.GAME && foreground && m.phase == Phase.AI_THINKING &&
+            m.currentPlayer == Players.AI && m.winner == null && aiJob?.isActive != true
+        ) {
+            scheduleAiTurn()
+        }
+    }
+
+    /** 线性插值两条录像帧（位置/速度/四元数 nlerp）；落袋/下落帧直接切换避免插值穿袋。 */
+    private fun sampleReplay(rec: ReplayRecording, t: Float): List<BallSnap> {
+        val frames = rec.frames
+        if (frames.size <= 1 || t <= frames.first().t) return frames.first().balls
+        if (t >= frames.last().t) return frames.last().balls
+        var lo = 0
+        var hi = frames.size - 1
+        while (hi - lo > 1) {
+            val mid = (lo + hi) ushr 1
+            if (frames[mid].t <= t) lo = mid else hi = mid
+        }
+        val a = frames[lo]
+        val b = frames[hi]
+        val span = (b.t - a.t).coerceAtLeast(1e-4f)
+        val alpha = ((t - a.t) / span).coerceIn(0f, 1f)
+        if (alpha <= 0.001f) return a.balls
+        if (alpha >= 0.999f) return b.balls
+        return a.balls.mapIndexed { idx, ba ->
+            val bb = b.balls.getOrNull(idx) ?: return@mapIndexed ba
+            if (ba.pocketed || ba.falling || bb.pocketed || bb.falling) {
+                return@mapIndexed if (alpha < 0.5f) ba else bb
+            }
+            var bqw = bb.qw; var bqx = bb.qx; var bqy = bb.qy; var bqz = bb.qz
+            val dot = ba.qw * bqw + ba.qx * bqx + ba.qy * bqy + ba.qz * bqz
+            if (dot < 0f) { bqw = -bqw; bqx = -bqx; bqy = -bqy; bqz = -bqz }
+            var qw = ba.qw + (bqw - ba.qw) * alpha
+            var qx = ba.qx + (bqx - ba.qx) * alpha
+            var qy = ba.qy + (bqy - ba.qy) * alpha
+            var qz = ba.qz + (bqz - ba.qz) * alpha
+            val qlen = kotlin.math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
+            if (qlen > 1e-6f) { qw /= qlen; qx /= qlen; qy /= qlen; qz /= qlen } else { qw = 1f; qx = 0f; qy = 0f; qz = 0f }
+            BallSnap(
+                id = ba.id,
+                x = ba.x + (bb.x - ba.x) * alpha,
+                z = ba.z + (bb.z - ba.z) * alpha,
+                qw = qw, qx = qx, qy = qy, qz = qz,
+                pocketed = false, pocketIndex = ba.pocketIndex,
+                vx = ba.vx + (bb.vx - ba.vx) * alpha,
+                vz = ba.vz + (bb.vz - ba.vz) * alpha,
+                falling = false,
+            )
+        }
+    }
+
+    private fun buildReplayUi(): ReplayUi? {
+        val rp = replayPlayback ?: return null
+        val dur = rp.recording.duration.coerceAtLeast(0.01f)
+        return ReplayUi(
+            kind = rp.kind,
+            balls = sampleReplay(rp.recording, rp.t),
+            progress = (rp.t / dur).coerceIn(0f, 1f),
+            speed = rp.speed,
+            finished = rp.finished,
+            pottedCount = rp.recording.pottedCount,
+            themeId = settings.theme,
+        )
+    }
+
     // ------------------------------------------------------------ 一杆结算
 
     private fun onShotResolved(m: PoolMatch) {
@@ -502,26 +719,17 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         lastPublishNanos = System.nanoTime()
         val m = match
         val game = if (screen == AppScreen.GAME && m != null) buildGameUi(m) else null
+        val replay = if (screen == AppScreen.GAME) buildReplayUi() else null
         _ui.value = PoolUi(
             screen = screen,
             home = HomeUi(settings = settings, career = career),
             game = game,
+            replay = replay,
         )
     }
 
     private fun buildGameUi(m: PoolMatch): GameUi {
-        val balls = m.world.balls.map { b ->
-            BallSnap(
-                id = b.id,
-                x = b.x.toFloat(), z = b.z.toFloat(),
-                qw = b.qw.toFloat(), qx = b.qx.toFloat(), qy = b.qy.toFloat(), qz = b.qz.toFloat(),
-                pocketed = b.pocketed, pocketIndex = b.pocketIndex,
-                // 下落开始瞬间需要保留入袋速度：falling 时用 pocketVx/Vz，pocketed 后仍可取入袋速度
-                vx = (if (b.pocketed) b.pocketVx else b.vx).toFloat(),
-                vz = (if (b.pocketed) b.pocketVz else b.vz).toFloat(),
-                falling = b.falling,
-            )
-        }
+        val balls = ballsSnapshot(m)
         val cue = m.world.cue()
         val active = m.activeObjectBalls()
         val hg = m.humanGroup
@@ -575,6 +783,9 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
             shotPower = st?.power ?: power,
             shotSide = st?.side ?: sideTip,
             shotTop = st?.top ?: topTip,
+            themeId = settings.theme,
+            hasLastReplay = lastReplay != null,
+            hasBestReplay = bestReplay != null,
         )
     }
 

@@ -54,6 +54,11 @@
 
     <!-- settings -->
     <string name="settings_title">Settings</string>
+    <string name="settings_theme">Table &amp; cue theme</string>
+    <string name="theme_classic">Classic Walnut</string>
+    <string name="theme_midnight">Midnight Blue</string>
+    <string name="theme_neon">Neon Night</string>
+    <string name="theme_cherry">Cherry Red</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_system">Follow system</string>
     <string name="settings_language_en">English</string>
@@ -170,6 +175,15 @@
     <string name="menu_settings">Settings</string>
     <string name="menu_rerack">Re-rack table</string>
     <string name="menu_leave">Back to home</string>
+    <string name="menu_replay_last">Replay last shot</string>
+    <string name="menu_replay_best">Replay best shot</string>
+    <string name="replay_last">Last shot replay</string>
+    <string name="replay_best">Best shot of the match</string>
+    <string name="replay_slow">Slow motion</string>
+    <string name="replay_restart">Replay again</string>
+    <string name="replay_hint">Drag to orbit view · pinch to zoom</string>
+    <string name="cd_replay_close">Exit replay</string>
+    <string name="over_replay_best">Replay best shot</string>
     <string name="menu_rerack_confirm_title">Re-rack?</string>
     <string name="menu_rerack_confirm_body">The current game will be restarted.</string>
     <string name="leave_title">Leave the game?</string>

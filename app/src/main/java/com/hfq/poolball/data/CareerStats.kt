@@ -88,6 +88,8 @@ data class AppSettings(
     val practiceMode: Boolean = false,
     /** 人机对战由谁先开球：true=玩家先开球，false=对手先开球（自由练习固定玩家开球）。 */
     val humanBreaks: Boolean = true,
+    /** 球桌与球杆视觉主题 id（[TableTheme.id]）。 */
+    val theme: String = TableTheme.CLASSIC.id,
 )
 
 object AppLocaleTags {

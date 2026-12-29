@@ -1,5 +1,6 @@
 package com.hfq.poolball.ui.gl
 
+import com.hfq.poolball.data.TableTheme
 import com.hfq.poolball.physics.AimGuide
 
 data class BallSnap(
@@ -62,4 +63,8 @@ data class PoolSnapshot(
     val shotPower: Float,
     val shotSide: Float,
     val shotTop: Float,
+    /** 球桌/球杆主题 id。 */
+    val themeId: String = TableTheme.CLASSIC.id,
+    /** true 时表示正在回放录像：不触发球杆动画/1P 相机，允许自由轨道旋转。 */
+    val isReplay: Boolean = false,
 )

@@ -63,6 +63,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.hfq.poolball.R
 import com.hfq.poolball.data.AppLocaleTags
 import com.hfq.poolball.data.AppSettings
+import com.hfq.poolball.data.TableTheme
 import com.hfq.poolball.game.Notice
 import com.hfq.poolball.game.NoticeType
 import com.hfq.poolball.game.Players
@@ -330,6 +331,10 @@ fun SettingsDialog(
                 .padding(start = 18.dp, end = 18.dp, bottom = 18.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
+            SectionLabel(stringResource(R.string.settings_theme))
+            Spacer(Modifier.height(8.dp))
+            ThemePicker(selected = settings.theme, onPick = { onUpdate(settings.copy(theme = it)) })
+            Spacer(Modifier.height(16.dp))
             SectionLabel(stringResource(R.string.settings_language))
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -368,6 +373,56 @@ fun SettingsDialog(
             )
         }
     }
+}
+
+@Composable
+private fun ThemePicker(selected: String, onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TableTheme.entries.chunked(2).forEach { rowThemes ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowThemes.forEach { theme ->
+                    val isSelected = selected == theme.id
+                    val shape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(shape)
+                            .background(if (isSelected) PoolColors.Gold else Color(0xFF123024))
+                            .border(1.dp, if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.08f), shape)
+                            .clickable(role = Role.RadioButton) { onPick(theme.id) }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color(theme.feltColor))
+                                .border(3.dp, Color(theme.woodColor), CircleShape),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = stringResource(themeLabel(theme)),
+                            color = if (isSelected) PoolColors.Ink else PoolColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (rowThemes.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private fun themeLabel(theme: TableTheme): Int = when (theme) {
+    TableTheme.CLASSIC -> R.string.theme_classic
+    TableTheme.MIDNIGHT -> R.string.theme_midnight
+    TableTheme.NEON -> R.string.theme_neon
+    TableTheme.CHERRY -> R.string.theme_cherry
 }
 
 @Composable

@@ -104,7 +104,11 @@ object PoolTextures {
      * 台呢：深祖母绿锦标赛台呢，细密织纹 + 四周库边环境光遮蔽 + 袋口阴影 + 开球线/置球点。
      * 中央 Logo 旋转 90°，使默认母球端（竖屏）视角下横向可读。u 沿 X（长边），v 沿 Z（短边）。
      */
-    fun feltBitmap(displayTypeface: Typeface): Bitmap {
+    fun feltBitmap(displayTypeface: Typeface, theme: TableThemeSpec = TableThemes.CLASSIC): Bitmap {
+        val fb = theme.feltBase
+        val fl = theme.feltFiberLight
+        val fd = theme.feltFiberDark
+        val fln = theme.feltLine
         val w = 1024
         val h = 512
         val rnd = java.util.Random(20261227L)
@@ -144,9 +148,9 @@ object PoolTextures {
                     pocketAO = minOf(pocketAO, 0.88f + 0.12f * f)
                 }
                 shade *= pocketAO
-                val r = (13.5f * shade + broad * 0.5f + fiber * 0.35f + weave * 0.55f + 1f).toInt()
-                val g = (88f * shade + broad + fiber + weave * 0.7f + 2f).toInt()
-                val b = (59f * shade + broad * 0.8f + fiber * 0.8f + weave * 0.5f + 1.5f).toInt()
+                val r = (fb[0] * shade + broad * 0.5f + fiber * 0.35f + weave * 0.55f + 1f).toInt()
+                val g = (fb[1] * shade + broad + fiber + weave * 0.7f + 2f).toInt()
+                val b = (fb[2] * shade + broad * 0.8f + fiber * 0.8f + weave * 0.5f + 1.5f).toInt()
                 pixels[y * w + x] = argb(255, r, g, b)
             }
         }
@@ -168,7 +172,7 @@ object PoolTextures {
             val smudge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = android.graphics.RadialGradient(
                     su * w, sv * h, rPx,
-                    intArrayOf(argb(11, 210, 240, 230), argb(5, 200, 235, 225), argb(0, 200, 235, 225)),
+                    intArrayOf(argb(11, fl[0], fl[1], fl[2]), argb(5, fl[0], fl[1], fl[2]), argb(0, fl[0], fl[1], fl[2])),
                     floatArrayOf(0f, 0.55f, 1f),
                     android.graphics.Shader.TileMode.CLAMP,
                 )
@@ -191,8 +195,8 @@ object PoolTextures {
             val dy = kotlin.math.sin(ang) * len
             val light = fiberRnd.nextBoolean()
             val paint = if (light) fiberLight else fiberDark
-            paint.color = if (light) argb(4 + fiberRnd.nextInt(8), 185, 232, 208)
-            else argb(4 + fiberRnd.nextInt(8), 3, 28, 18)
+            paint.color = if (light) argb(4 + fiberRnd.nextInt(8), fl[0], fl[1], fl[2])
+            else argb(4 + fiberRnd.nextInt(8), fd[0], fd[1], fd[2])
             c.drawLine(fx, fy, fx + dx, fy + dy, paint)
         }
 
@@ -200,16 +204,16 @@ object PoolTextures {
         val headU = ((com.hfq.poolball.physics.PoolSpec.HEAD_X + halfL) / (2.0 * halfL)).toFloat()
         val headX = headU * w
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = argb(30, 220, 244, 230)
+            color = argb(30, fln[0], fln[1], fln[2])
             strokeWidth = 2.4f * S
         }
         c.drawLine(headX, 14f * S, headX, h - 14f * S, linePaint)
 
         // 置球点
         val footU = ((com.hfq.poolball.physics.PoolSpec.FOOT_X + halfL) / (2.0 * halfL)).toFloat()
-        val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(52, 232, 246, 234) }
+        val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(52, fln[0], fln[1], fln[2]) }
         c.drawCircle(footU * w, h * 0.5f, 6.0f * S, spotPaint)
-        val headSpot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(40, 232, 246, 234) }
+        val headSpot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(40, fln[0], fln[1], fln[2]) }
         c.drawCircle(headX, h * 0.5f, 4.5f * S, headSpot)
 
         // 中央暗纹（旋转 90°，竖屏母球端视角横向可读）
@@ -222,7 +226,7 @@ object PoolTextures {
         val crest = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.2f * S
-            color = argb(34, 198, 238, 214)
+            color = argb(34, fln[0], fln[1], fln[2])
         }
         val crestY = cy - 46f * S
         val d = 11.5f * S
@@ -236,7 +240,7 @@ object PoolTextures {
         c.drawPath(crestPath, crest)
         val crestFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = argb(28, 198, 238, 214)
+            color = argb(28, fln[0], fln[1], fln[2])
         }
         val d2 = 5f * S
         val crestPath2 = Path().apply {
@@ -251,7 +255,7 @@ object PoolTextures {
             typeface = displayTypeface
             textSize = 37f * S
             textAlign = Paint.Align.CENTER
-            color = argb(33, 190, 236, 210)
+            color = argb(33, fln[0], fln[1], fln[2])
             letterSpacing = 0.17f
         }
         c.drawText("POOL CLUB", cx, cy + 13f * S, title)
@@ -259,7 +263,7 @@ object PoolTextures {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textSize = 11f * S
             textAlign = Paint.Align.CENTER
-            color = argb(30, 190, 236, 210)
+            color = argb(30, fln[0], fln[1], fln[2])
             letterSpacing = 0.62f
         }
         c.drawText("BILLIARDS", cx, cy + 34f * S, sub)
@@ -276,18 +280,19 @@ object PoolTextures {
      * 深酒红底色 + 藏青/暗金多重边框 + 中央菱形团花 + 四角纹章 + 织物噪点与磨旧色调。
      * 用于球台下方，使画面有真实场地环境而不是黑色虚空。
      */
-    fun rugBitmap(): Bitmap {
+    fun rugBitmap(theme: TableThemeSpec = TableThemes.CLASSIC): Bitmap {
         val w = 1120
         val h = 768
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val wine = Color.rgb(70, 22, 27)
-        val wineDark = Color.rgb(44, 13, 17)
-        val navy = Color.rgb(18, 34, 48)
-        val teal = Color.rgb(30, 68, 70)
-        val gold = Color.rgb(150, 112, 64)
-        val goldLight = Color.rgb(186, 150, 92)
-        val ivory = Color.rgb(198, 178, 140)
+        val wine = theme.rugWine
+        val wineDark = theme.rugWineDark
+        val navy = theme.rugNavy
+        val teal = theme.rugTeal
+        val gold = theme.rugGold
+        val goldLight = theme.rugGoldLight
+        val ivory = theme.rugIvory
+        val vineRgb = theme.rugVine
         c.drawColor(wineDark)
 
         fun fillRect(l: Float, t: Float, r: Float, b: Float, col: Int) {
@@ -433,7 +438,9 @@ object PoolTextures {
         }
         // 连接藤蔓细线（低透明度）
         val vine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; color = argb(70, 170, 132, 78); strokeWidth = 2f
+            style = Paint.Style.STROKE
+            color = argb(70, Color.red(vineRgb), Color.green(vineRgb), Color.blue(vineRgb))
+            strokeWidth = 2f
         }
         c.drawOval(ccx - 250f, ccy - 152f, ccx + 250f, ccy + 152f, vine)
 
@@ -475,7 +482,10 @@ object PoolTextures {
      * 库边用可平铺绒布：与台呢采用同一套深祖母绿底色（13.5/88/59）、细密经纬织纹、
      * 低频绒面起伏和随机短绒纤维，使库边与台呢在近看/光照下呈现同一种绒布材质。
      */
-    fun clothBitmap(): Bitmap {
+    fun clothBitmap(theme: TableThemeSpec = TableThemes.CLASSIC): Bitmap {
+        val fb = theme.feltBase
+        val fl = theme.feltFiberLight
+        val fd = theme.feltFiberDark
         val w = 512
         val h = 512
         val rnd = java.util.Random(41L)
@@ -494,9 +504,9 @@ object PoolTextures {
                 val fiber = (rnd.nextFloat() - 0.5f) * 7.5f
                 pixels[y * w + x] = argb(
                     255,
-                    (13.5f + broad * 0.5f + fiber * 0.35f + weave * 0.55f + 1f).toInt(),
-                    (88f + broad + fiber + weave * 0.7f + 2f).toInt(),
-                    (59f + broad * 0.8f + fiber * 0.8f + weave * 0.5f + 1.5f).toInt(),
+                    (fb[0] + broad * 0.5f + fiber * 0.35f + weave * 0.55f + 1f).toInt(),
+                    (fb[1] + broad + fiber + weave * 0.7f + 2f).toInt(),
+                    (fb[2] + broad * 0.8f + fiber * 0.8f + weave * 0.5f + 1.5f).toInt(),
                 )
             }
         }
@@ -516,8 +526,8 @@ object PoolTextures {
             val dy = kotlin.math.sin(ang) * len
             val light = fiberRnd.nextBoolean()
             val paint = if (light) lightPaint else darkPaint
-            paint.color = if (light) argb(4 + fiberRnd.nextInt(8), 185, 232, 208)
-            else argb(4 + fiberRnd.nextInt(8), 3, 28, 18)
+            paint.color = if (light) argb(4 + fiberRnd.nextInt(8), fl[0], fl[1], fl[2])
+            else argb(4 + fiberRnd.nextInt(8), fd[0], fd[1], fd[2])
             for (ox in intArrayOf(-w, 0, w)) {
                 for (oy in intArrayOf(-h, 0, h)) {
                     val x0 = fx + ox; val y0 = fy + oy
@@ -533,7 +543,7 @@ object PoolTextures {
      * 黑胡桃木（可平铺）：深巧克力/咖啡色底、低对比细直纹 + 轻微山形纹 + 细棕眼；
      * 避免夸张的大波浪与亮色带，呈现沉稳的黑胡桃木质。纹理方向沿 U；用于木框、裙板、桌腿。
      */
-    fun woodBitmap(): Bitmap {
+    fun woodBitmap(theme: TableThemeSpec = TableThemes.CLASSIC): Bitmap {
         val w = 1024
         val h = 1024
         val rnd = java.util.Random(77L)
@@ -541,10 +551,10 @@ object PoolTextures {
         val twoPi = 2.0 * PI
         val profile = grainProfile(h, 9001L)
         val fineProfile = grainProfile(h, 9002L)
-        // 黑胡桃色板：深咖啡底、暗褐中调、克制的暖棕高光
-        val dark = intArrayOf(26, 18, 14)
-        val mid = intArrayOf(46, 31, 24)
-        val light = intArrayOf(72, 49, 36)
+        // 木色板由主题提供：经典为黑胡桃，其他主题可偏冷/偏红
+        val dark = theme.woodDark
+        val mid = theme.woodMid
+        val light = theme.woodLight
 
         // 温和的纹理弯曲：保留黑胡桃细长丝理与轻微山形，但不是夸张大波浪
         val warpCols = FloatArray(w) { x ->
@@ -582,7 +592,7 @@ object PoolTextures {
     }
 
     /** 深色胡桃木地板（可平铺）：宽板实木、长条木纹、板缝与错缝，低饱和暖色。 */
-    fun floorBitmap(): Bitmap {
+    fun floorBitmap(theme: TableThemeSpec = TableThemes.CLASSIC): Bitmap {
         val w = 1024
         val h = 1024
         val rnd = java.util.Random(109L)
@@ -593,9 +603,9 @@ object PoolTextures {
         // 每块板略有不同的纹理相位与色调
         val profiles = Array(planks) { i -> grainProfile(h, 500L + i * 37L) }
         val rowShifts = IntArray(planks) { i -> (i * 173 + 61) % w }
-        val dark = intArrayOf(24, 18, 14)
-        val mid = intArrayOf(49, 35, 26)
-        val light = intArrayOf(78, 57, 40)
+        val dark = theme.floorDark
+        val mid = theme.floorMid
+        val light = theme.floorLight
         val jointPos = Array(planks) { i -> intArrayOf((i * 257 + 96) % w, (i * 257 + 96 + 512) % w) }
 
         val warps = Array(planks) { row ->
@@ -733,7 +743,7 @@ object PoolTextures {
      * 下方：大面积绿色台呢倒影（越靠下越暗），模拟真实球厅里球面反射出的环境。
      * 水平方向按“-X（母球端/相机侧）”为中心对齐，u=0.5 对应正对镜头的反射方向。
      */
-    fun envBitmap(): Bitmap {
+    fun envBitmap(theme: TableThemeSpec = TableThemes.CLASSIC): Bitmap {
         val w = 1024
         val h = 512
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -742,18 +752,7 @@ object PoolTextures {
         val bg = Paint().apply {
             shader = android.graphics.LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
-                intArrayOf(
-                    argb(255, 8, 7, 8),
-                    argb(255, 19, 15, 13),
-                    argb(255, 38, 27, 21),
-                    argb(255, 56, 36, 24),
-                    argb(255, 28, 21, 18),
-                    argb(255, 14, 54, 36),
-                    argb(255, 20, 102, 68),
-                    argb(255, 17, 86, 58),
-                    argb(255, 8, 36, 25),
-                    argb(255, 4, 13, 10),
-                ),
+                theme.envBg,
                 floatArrayOf(0.0f, 0.17f, 0.32f, 0.46f, 0.50f, 0.525f, 0.56f, 0.72f, 0.88f, 1.0f),
                 android.graphics.Shader.TileMode.CLAMP,
             )
@@ -772,7 +771,7 @@ object PoolTextures {
         }
 
         // 暖色环境雾光（灯罩周围的天花板被柔光照亮）
-        glowOval(512f, 82f, 310f, 66f, intArrayOf(argb(60, 255, 190, 120), argb(26, 255, 180, 110), argb(0, 255, 170, 100)), floatArrayOf(0f, 0.55f, 1f))
+        glowOval(512f, 82f, 310f, 66f, theme.envCeilingGlow, floatArrayOf(0f, 0.55f, 1f))
 
         // 天花梁/吊架剪影，增加反射层次
         val beamDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(140, 8, 7, 7); strokeWidth = 16f }
@@ -781,18 +780,18 @@ object PoolTextures {
         c.drawLine(0f, 112f, w.toFloat(), 112f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(95, 8, 7, 7); strokeWidth = 9f })
 
         // 单个大的暖色矩形面光源灯罩（宽约 1.32m × 深 0.48m），与场景单一大平面顶灯一致
-        val lampColors = intArrayOf(argb(255, 255, 250, 236), argb(252, 255, 236, 200), argb(232, 255, 208, 148), argb(90, 200, 128, 64), argb(0, 120, 70, 30))
+        val lampColors = theme.envLamp
         val lampStops = floatArrayOf(0f, 0.42f, 0.72f, 0.90f, 1f)
         glowOval(512f, 74f, 185f, 48f, lampColors, lampStops)
-        glowOval(512f, 74f, 120f, 24f, intArrayOf(argb(220, 255, 246, 226), argb(160, 255, 226, 180), argb(0, 255, 200, 130)), floatArrayOf(0f, 0.55f, 1f))
+        glowOval(512f, 74f, 120f, 24f, theme.envLampCore, floatArrayOf(0f, 0.55f, 1f))
 
         // 两侧墙面暖色壁灯
-        val sconceColors = intArrayOf(argb(190, 255, 206, 140), argb(96, 235, 160, 90), argb(0, 180, 110, 60))
+        val sconceColors = theme.envSconce
         glowOval(128f, 212f, 80f, 30f, sconceColors, floatArrayOf(0f, 0.5f, 1f))
         glowOval(896f, 212f, 80f, 30f, sconceColors, floatArrayOf(0f, 0.5f, 1f))
 
         // 台呢倒影中的淡淡顶灯光斑
-        glowOval(512f, 330f, 220f, 60f, intArrayOf(argb(26, 180, 240, 200), argb(0, 120, 200, 160)), floatArrayOf(0f, 1f))
+        glowOval(512f, 330f, 220f, 60f, theme.envFeltGlow, floatArrayOf(0f, 1f))
         return bmp
     }
 
@@ -800,7 +799,7 @@ object PoolTextures {
      * 浅色枫木（用于球杆前肢，可平铺）：纹理沿 V（球杆长度方向）延伸，
      * 在圆周方向 U 上变化，贴合 taper 圆柱的 UV 排布。
      */
-    fun mapleBitmap(): Bitmap {
+    fun mapleBitmap(theme: TableThemeSpec = TableThemes.CLASSIC): Bitmap {
         val w = 256
         val h = 512
         val rnd = java.util.Random(808L)
@@ -808,9 +807,9 @@ object PoolTextures {
         val twoPi = 2.0 * PI
         // 预先按列计算木纹灰度（沿长度方向只有缓慢弯曲）
         // 枫木前肢：淡奶油色、细直顺纹、低对比（避免橙黄大波浪像塑料/蛇皮）
-        val dark = intArrayOf(178, 158, 130)
-        val mid = intArrayOf(210, 194, 166)
-        val light = intArrayOf(232, 220, 198)
+        val dark = theme.mapleDark
+        val mid = theme.mapleMid
+        val light = theme.mapleLight
         for (y in 0 until h) {
             val v = y.toDouble() / h
             for (x in 0 until w) {

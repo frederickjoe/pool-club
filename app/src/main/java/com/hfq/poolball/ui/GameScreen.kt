@@ -51,6 +51,7 @@ import com.hfq.poolball.game.NoticeType
 import com.hfq.poolball.game.Phase
 import com.hfq.poolball.game.Players
 import com.hfq.poolball.ui.gl.CameraController
+import com.hfq.poolball.ui.gl.PoolSnapshot
 import com.hfq.poolball.ui.gl.PoolGLView
 import kotlinx.coroutines.delay
 
@@ -86,23 +87,33 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
         camera.resetAnimated()
     }
 
+    val replay = ui.replay
+    val snapshot = if (replay != null) replay.toGlSnapshot(game.shotSeq) else game.toGlSnapshot()
     Box(Modifier.fillMaxSize().background(PoolColors.BgDeep)) {
         Pool3DView(
-            game = game,
+            snapshot = snapshot,
             camera = camera,
             onAimDrag = { dxFraction ->
-                if (game.phase == Phase.AIM && game.currentPlayer == Players.HUMAN) {
+                if (replay == null && game.phase == Phase.AIM && game.currentPlayer == Players.HUMAN) {
                     vm.rotateAimBySwipe(dxFraction)
                 }
             },
             onTablePoint = { x, z ->
-                if (game.phase == Phase.PLACE_CUE && game.currentPlayer == Players.HUMAN) {
+                if (replay == null && game.phase == Phase.PLACE_CUE && game.currentPlayer == Players.HUMAN) {
                     vm.placeAtTable(x, z)
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
 
+        if (replay != null) {
+            ReplayOverlay(
+                replay = replay,
+                onClose = vm::stopReplay,
+                onRestart = vm::restartReplay,
+                onCycleSpeed = vm::cycleReplaySpeed,
+            )
+        } else {
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -133,6 +144,8 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
                 game = game,
                 onPlayAgain = { vm.playClick(); vm.restartCurrent() },
                 onHome = { vm.leaveToHome() },
+                canReplayBest = game.hasBestReplay,
+                onReplayBest = { vm.playBestReplay() },
             )
         } else {
             // 右侧竖向力度滑杆：只在人类瞄准阶段出现，贴着右边缘，不占用底部视觉区域
@@ -182,6 +195,10 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
         if (showMenu) {
             GameMenuDialog(
                 onDismiss = { showMenu = false },
+                onReplayLast = { showMenu = false; vm.playLastReplay() },
+                onReplayBest = { showMenu = false; vm.playBestReplay() },
+                hasLastReplay = game.hasLastReplay,
+                hasBestReplay = game.hasBestReplay,
                 onLog = { showMenu = false; showLog = true },
                 onRules = { showMenu = false; showRules = true },
                 onSettings = { showMenu = false; showSettings = true },
@@ -229,12 +246,13 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
                 onDismiss = { showRerackConfirm = false },
             )
         }
+        }
     }
 }
 
 @Composable
 private fun Pool3DView(
-    game: GameUi,
+    snapshot: PoolSnapshot,
     camera: CameraController,
     onAimDrag: (Float) -> Unit,
     onTablePoint: (Float, Float) -> Unit,
@@ -274,7 +292,7 @@ private fun Pool3DView(
             update = { view ->
                 view.onTablePoint = { x, z -> latestTablePoint(x, z) }
                 view.onAimDrag = { dx -> latestAimDrag(dx) }
-                view.updateSnapshot(game.toGlSnapshot())
+                view.updateSnapshot(snapshot)
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -304,6 +322,10 @@ private fun Pool3DView(
 @Composable
 private fun GameMenuDialog(
     onDismiss: () -> Unit,
+    onReplayLast: () -> Unit,
+    onReplayBest: () -> Unit,
+    hasLastReplay: Boolean,
+    hasBestReplay: Boolean,
     onLog: () -> Unit,
     onRules: () -> Unit,
     onSettings: () -> Unit,
@@ -313,6 +335,8 @@ private fun GameMenuDialog(
     PoolDialogSurface(title = stringResource(R.string.menu_title), onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             MenuRow(stringResource(R.string.menu_resume), onDismiss, highlight = true)
+            MenuRow(stringResource(R.string.menu_replay_last), onReplayLast, enabled = hasLastReplay)
+            MenuRow(stringResource(R.string.menu_replay_best), onReplayBest, enabled = hasBestReplay)
             MenuRow(stringResource(R.string.menu_log), onLog)
             MenuRow(stringResource(R.string.menu_rules), onRules)
             MenuRow(stringResource(R.string.menu_settings), onSettings)
@@ -323,9 +347,16 @@ private fun GameMenuDialog(
 }
 
 @Composable
-private fun MenuRow(text: String, onClick: () -> Unit, highlight: Boolean = false, danger: Boolean = false) {
+private fun MenuRow(
+    text: String,
+    onClick: () -> Unit,
+    highlight: Boolean = false,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+) {
     val shape = RoundedCornerShape(14.dp)
     val color = when {
+        !enabled -> PoolColors.TextTertiary.copy(alpha = 0.55f)
         danger -> PoolColors.Danger
         highlight -> PoolColors.Gold
         else -> PoolColors.TextPrimary
@@ -333,10 +364,10 @@ private fun MenuRow(text: String, onClick: () -> Unit, highlight: Boolean = fals
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(46.dp)
             .clip(shape)
             .background(if (highlight) Color(0x331B4A37) else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -347,7 +378,12 @@ private fun MenuRow(text: String, onClick: () -> Unit, highlight: Boolean = fals
             fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
-        Text(text = "›", color = color.copy(alpha = 0.6f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = "›",
+            color = color.copy(alpha = if (enabled) 0.6f else 0.25f),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 

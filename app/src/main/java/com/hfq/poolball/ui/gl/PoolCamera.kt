@@ -139,7 +139,7 @@ object PoolCamera {
         orbitTarget: Vec3 = orbitTargetFor(snap),
         fpBack: Float = FP_BACK,
     ): CameraMatrices {
-        if (firstPerson && snap != null) {
+        if (firstPerson && snap != null && !snap.isReplay) {
             val g = snap.ghostCue
             if (g != null) {
                 // 自由球放置阶段母球暂离台面（pocketed=true），以全息预览位置为机位锚点
@@ -200,13 +200,17 @@ class CameraController {
     var renderFirstPerson: Boolean = false
         private set
 
+    /** 正在播放回放时强制使用第三人称轨道交互（即使当前选的是 1P）。 */
+    @Volatile
+    var interactingReplay: Boolean = false
+
     /** 第一人称机位后移距离（1P 下双指捏合缩放，不复位轨道相机姿态）。 */
     @Volatile
     var renderFpBack: Float = PoolCamera.FP_BACK
         private set
 
     fun zoomFirstPerson(factor: Float) {
-        if (!renderFirstPerson) return
+        if (!renderFirstPerson || interactingReplay) return
         val newBack = (renderFpBack * factor).coerceIn(PoolCamera.FP_MIN_BACK, PoolCamera.FP_MAX_BACK)
         if (newBack == renderFpBack) return
         renderFpBack = newBack
@@ -466,8 +470,8 @@ class PoolOrbitTouchListener(
                 velYaw = 0f; velPitch = 0f
                 lastMoveTime = event.eventTime
                 mode = if (inter == GlInteraction.ORBIT_ONLY) {
-                    // 第一人称下视角固定跟随球杆，单指不再旋转轨道相机
-                    if (camera.renderFirstPerson) 0 else 1
+                    // 第一人称下视角固定跟随球杆，单指不再旋转轨道相机；回放时允许自由旋转
+                    if (camera.renderFirstPerson && !camera.interactingReplay) 0 else 1
                 } else 4 // 4 = interactive single (aim/place)
                 if (inter == GlInteraction.PLACE) {
                     dispatchTablePoint(event.x, event.y)
@@ -492,7 +496,7 @@ class PoolOrbitTouchListener(
                     val dx = cx - lastCentroidX
                     val dy = cy - lastCentroidY
                     val dist = pointerDistance(event)
-                    if (camera.renderFirstPerson) {
+                    if (camera.renderFirstPerson && !camera.interactingReplay) {
                         // 第一人称：只允许双指捏合缩放（改变机位后移距离），不旋转视角，保持视角=球杆方向
                         if (prevPinch > 1f && dist > 1f) {
                             camera.zoomFirstPerson(prevPinch / dist)

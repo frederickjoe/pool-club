@@ -54,6 +54,11 @@
 
     <!-- settings -->
     <string name="settings_title">设置</string>
+    <string name="settings_theme">球桌与球杆主题</string>
+    <string name="theme_classic">经典黑胡桃</string>
+    <string name="theme_midnight">午夜蓝</string>
+    <string name="theme_neon">霓虹夜</string>
+    <string name="theme_cherry">樱桃红</string>
     <string name="settings_language">语言</string>
     <string name="settings_language_system">跟随系统</string>
     <string name="settings_language_en">English</string>
@@ -170,6 +175,15 @@
     <string name="menu_settings">设置</string>
     <string name="menu_rerack">重新开球</string>
     <string name="menu_leave">返回大厅</string>
+    <string name="menu_replay_last">回放上一杆</string>
+    <string name="menu_replay_best">回放本局最佳</string>
+    <string name="replay_last">上一杆回放</string>
+    <string name="replay_best">本局最佳进球</string>
+    <string name="replay_slow">慢动作</string>
+    <string name="replay_restart">重播</string>
+    <string name="replay_hint">拖动旋转视角 · 双指捏合缩放</string>
+    <string name="cd_replay_close">退出回放</string>
+    <string name="over_replay_best">回放最佳球</string>
     <string name="menu_rerack_confirm_title">重新开球？</string>
     <string name="menu_rerack_confirm_body">当前对局将重新开始。</string>
     <string name="leave_title">离开对局？</string>
