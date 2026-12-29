@@ -20,6 +20,7 @@ class PoolStore(context: Context) {
             guideEnabled = prefs.getBoolean(KEY_GUIDE, true),
             difficulty = diff,
             practiceMode = prefs.getBoolean(KEY_PRACTICE, false),
+            humanBreaks = prefs.getBoolean(KEY_HUMAN_BREAKS, true),
         )
     }
 
@@ -30,6 +31,7 @@ class PoolStore(context: Context) {
             .putBoolean(KEY_GUIDE, s.guideEnabled)
             .putString(KEY_DIFFICULTY, s.difficulty.name)
             .putBoolean(KEY_PRACTICE, s.practiceMode)
+            .putBoolean(KEY_HUMAN_BREAKS, s.humanBreaks)
             .apply()
     }
 
@@ -71,6 +73,7 @@ class PoolStore(context: Context) {
         const val KEY_GUIDE = "aim_guide_enabled"
         const val KEY_DIFFICULTY = "selected_difficulty"
         const val KEY_PRACTICE = "selected_practice"
+        const val KEY_HUMAN_BREAKS = "human_breaks"
         const val KEY_CAREER = "career_stats_v1"
         const val KEY_SAVED_GAME = "saved_game_v1"
     }

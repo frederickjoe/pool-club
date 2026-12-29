@@ -86,6 +86,8 @@ data class AppSettings(
     val guideEnabled: Boolean = true,
     val difficulty: Difficulty = Difficulty.NORMAL,
     val practiceMode: Boolean = false,
+    /** 人机对战由谁先开球：true=玩家先开球，false=对手先开球（自由练习固定玩家开球）。 */
+    val humanBreaks: Boolean = true,
 )
 
 object AppLocaleTags {

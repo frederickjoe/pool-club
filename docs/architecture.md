@@ -56,7 +56,7 @@ app/src/main/java/com/hfq/poolball/
 ## 规则状态机（`PoolMatch`）
 
 - 阶段：`PLACE_CUE`（人类自由球）→ `AIM` → `MOVING` → 结算为 `PLACE_CUE`/`AIM`/`AI_THINKING`/`GAME_OVER`。
-- 玩家：`Players.HUMAN=0`、`Players.AI=1`；开球方固定为人类。
+- 玩家：`Players.HUMAN=0`、`Players.AI=1`；开球方由 `PoolMatch.breaker` 决定（首页「你先开球/对手先开球」选择，默认人类；自由练习固定人类）。对手先开球时初始 `currentPlayer=AI / phase=AI_THINKING / ballInHand=true / kitchenOnly=true`，由 AI 在开球线后放置母球并开球。
 - 物理事件：`firstHit`（母球第一颗碰到的球）、`pottedOrder`、`railAfterContact`、`railBalls`（不同目标球撞库集合）。
 - `applyShotRules(...)` 是可单测的规则核心（`internal`），负责：
   - 人类/AI 开球有效性（至少 4 颗目标球撞库或有非 8 球落袋；开球 8 号落袋重摆）；开球后不分组；
@@ -126,18 +126,18 @@ app/src/main/java/com/hfq/poolball/
 ## 相机与交互
 
 - 默认第三人称 `yaw=180°`（母球端看向摆球端）、`pitch=37°`、`distance=5.05m`、`FOV_Y=38°`、目标点 `(-0.23, 0, 0)`（把球台略微上移，露出更多球杆与近端袋口）。
-- **第一人称相机**（`PoolCamera.buildFirstPerson`）：机位在母球/放置预览后方 `FP_BACK=1.28m`、离台面 `FP_EYE_H=0.46m`；朝向为母球前方 `FP_AHEAD=1.15m`、`FP_TARGET_Y=0.02m`（约下俯 10°），`FP_FOV_Y=64°`；抬高机位让球杆不再像贴近镜头般粗大，同时保留母球/瞄准辅助线在画面中心的清晰构图。视线水平投影与 `aimDir` 严格重合，因此瞄准/滑动时镜头与球杆方向始终一致。击球后（MOVING/AI 回合无 `aiming`/`ghostCue`）冻结在最近一次击球站位 `shotCue/shotDir` 观看球路，不跟随母球飞行；落袋/清台后回到第三人称。`CameraController.firstPersonState` 驱动顶部 `1P/3P` 按钮高亮与 GL `renderFirstPerson`，重置视角会退出第一人称。
-- 屏幕→台面：用当前帧相机矩阵（第一人称用 `buildFrame` 同一矩阵）重建射线，与 `y=BALL_R` 水平面求交；PLACE 模式单指拖动自由球；第三人称下双指拖动旋转、捏合缩放，ORBIT_ONLY 模式单指拖动带惯性、双击复位；第一人称下轨道手势禁用，避免破坏“视角=球杆方向”。
-- **相对滑动瞄准**：AIM 模式单指按下不改变瞄准角，移动时以水平位移比例 `dx/width` 调 `PoolViewModel.rotateAimBySwipe`，整屏宽度旋转 `AIM_SWIPE_DEG=150°`（不再使用触点绝对定位）；`− / +` 每次微调 0.03°（`AIM_FINE_STEP_DEG=0.03`）。
-- **第三人称旋转中心随母球微调（带冻结与缓动）**：`PoolCamera.orbitTargetFor(snap)` 以球台基准点 `(-0.23, 0, 0)` 为底，按 `ORBIT_CUE_FOLLOW=0.90` 向母球位置靠拢（保留 10% 球台基准偏移）；`eyeOf / build / screenToPlane` 都使用 `CameraController.renderOrbitTarget`。`PoolGLView.updateSnapshot` 每次把快照交给 `CameraController.onSnapshot`：首次快照直接对齐；`snap.isMoving=true`（`Phase.MOVING`，球在滚动）时取消未完成的目标动画并把中心冻结在当前值，镜头绝不跟随滚动的母球；球停稳后若目标位置变化，用 560ms `DecelerateInterpolator(1.8)` 从当前位置平滑移动到新中心，期间由 `onChanged → requestRender` 自驱动渲染。自由球放置阶段保持基准中心，避免拖动全息母球时相机跟随造成指针映射反馈漂移；母球不在台面时回退到最近击球位置。任意 yaw/pitch 旋转与缩放时母球保持在画面中心附近（最远偏移约 0.15m，小于最小缩放距离 1.5m 时的半视宽 0.23m）。
+- **第一人称相机**（`PoolCamera.buildFirstPerson`）：机位在母球/放置预览后方 `renderFpBack`（默认 `FP_BACK=1.28m`，双指捏合可调 `0.72m~2.35m`）、离台面 `FP_EYE_H=0.46m`；朝向为母球前方 `FP_AHEAD=1.15m`、`FP_TARGET_Y=0.02m`（约下俯 10°），`FP_FOV_Y=64°`；抬高机位让球杆不再像贴近镜头般粗大，同时保留母球/瞄准辅助线在画面中心的清晰构图。第一人称下双指只改变机位距离，不旋转 yaw/pitch，保证视角始终与球杆方向一致；重置视角会同时把 1P 缩放复位到 1.28m。视线水平投影与 `aimDir` 严格重合，因此瞄准/滑动时镜头与球杆方向始终一致。击球后（MOVING/AI 回合无 `aiming`/`ghostCue`）冻结在最近一次击球站位 `shotCue/shotDir` 观看球路，不跟随母球飞行；落袋/清台后回到第三人称。`CameraController.firstPersonState` 驱动顶部 `1P/3P` 按钮高亮与 GL `renderFirstPerson`，重置视角会退出第一人称。
+- 屏幕→台面：用当前帧相机矩阵（第一人称用 `buildFrame` 同一矩阵）重建射线，与 `y=BALL_R` 水平面求交；PLACE 模式单指拖动自由球；第三人称下双指拖动旋转、捏合缩放，ORBIT_ONLY 模式单指拖动带惯性、双击复位；第一人称下禁用旋转/惯性，双指捏合只调整机位后移距离（`renderFpBack`，0.72m~2.35m），保持“视角=球杆方向”。
+- **相对滑动瞄准**：AIM 模式单指按下不改变瞄准角，移动时以水平位移比例 `dx/width` 调 `PoolViewModel.rotateAimBySwipe`，整屏宽度旋转 `AIM_SWIPE_DEG=150°`（不再使用触点绝对定位）；底部 `< / >` 按钮单击微调 0.03°（`AIM_FINE_STEP_DEG=0.03`），`LaunchedEffect(pressed)` 在按住 280ms 后每 50ms 连续触发一次，支持连续变化。
+- **第三人称旋转中心随母球微调（带冻结与缓动）**：`PoolCamera.orbitTargetFor(snap)` 以球台基准点 `(-0.23, 0, 0)` 为底，按 `ORBIT_CUE_FOLLOW=0.70` 向母球位置靠拢（保留 30% 球台基准偏移）；`eyeOf / build / screenToPlane` 都使用 `CameraController.renderOrbitTarget`。`PoolGLView.updateSnapshot` 每次把快照交给 `CameraController.onSnapshot`：首次快照直接对齐；`snap.isMoving=true`（`Phase.MOVING`，球在滚动）时取消未完成的目标动画并把中心冻结在当前值，镜头绝不跟随滚动的母球；球停稳后若目标位置变化，用 560ms `DecelerateInterpolator(1.8)` 从当前位置平滑移动到新中心，期间由 `onChanged → requestRender` 自驱动渲染。自由球放置阶段保持基准中心，避免拖动全息母球时相机跟随造成指针映射反馈漂移；母球不在台面时回退到最近击球位置。按需求保留 30% 球台基准偏移，旋转/缩放时兼顾球台整体构图与母球位置；在最小缩放 1.5m 的极端角落置球时母球会靠近画面边缘，可双指放大或切换 1P。
 - 旋转方向：双指/单指向右拖动（dx>0）时 yaw 增大，相机向左绕台、画面跟随手指向右转；向左拖动则反向（`PoolOrbitTouchListener` 与 `PoolCamera.rotateByDrag` 使用同一符号约定）。
 - 旋转盘放大镜：`SpinPad` 按下时通过 `onDraggingChange` 上报 `GameScreen`，以根布局 `BottomStart` 独立浮层在旋转盘上方弹出 `SpinLoupe`（放大母球 + 带白边红点 + 杆法文字）；放大镜不参与 `ControlPanel` 测量，弹出/隐藏不会改变底部控件布局高度；松手时 `finally` 复位隐藏。
 - **右侧竖向力度滑杆** `VerticalPowerControl`：贴在屏幕右缘，向上滑动增大力度（1.0）、向下减小（0.04）；用 `awaitEachGesture { awaitFirstDown + drag }` 实现连续拖动，不依赖 Compose Slider 默认样式；仅在人类 AIM 阶段显示。
-- **底部浮动操作区**：去除整块操作面板背景，仅保留带文字阴影的目标/提示与浮动控件（左下 64dp 旋转盘、中间 ± 微调按钮、右下胶囊形击球按钮）；自由球/滚动/对手思考状态同样改为无底板浮动文字行，视觉区域尽量让给球桌。
+- **底部浮动操作区**：去除整块操作面板背景，仅保留带文字阴影的目标/提示与浮动控件（左下 64dp 旋转盘、中间 `< / >` 微调按钮、右下胶囊形击球按钮；微调按钮按住约 280ms 后每 50ms 连续触发）；自由球/滚动/对手思考状态同样改为无底板浮动文字行，视觉区域尽量让给球桌。
 
 ## 首页与设置
 
-- 首页：徽标、3D 球图标装饰、生涯战绩 4 项指标、模式卡（人机对战/自由练习）、难度三档（轻松/标准/高手，带说明文字）、开始按钮、规则/设置入口。
+- 首页：徽标、3D 球图标装饰、生涯战绩 4 项指标、模式卡（人机对战/自由练习）、难度三档（轻松/标准/高手，带说明文字）、开球方选择（你先开球/对手先开球，存入 `AppSettings.humanBreaks` / `poolball_prefs.human_breaks`，人机对战生效，自由练习固定玩家开球）、开始按钮、规则/设置入口。`PoolMatch` 记录 `breaker` 并随存档/深拷贝保存；对手先开球时初始阶段为 `AI_THINKING`、`ballInHand=true,kitchenOnly=true`，由 AI 规划厨房线后放球并开球。
 - 设置弹窗：语言（跟随系统/English/简体中文）、音效开关、瞄准辅助线开关；修改语言后 `Activity.recreate()` 即时生效（VM 保留整局）。
 - 首页模式/难度修改立即写入偏好，进程重启后恢复。
 

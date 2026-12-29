@@ -242,6 +242,25 @@ fun HomeScreen(
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )
+                Spacer(Modifier.height(14.dp))
+                SectionLabel(stringResource(R.string.home_breaker_title))
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DifficultyPill(
+                        text = stringResource(R.string.home_breaker_you),
+                        selected = settings.humanBreaks,
+                        accent = PoolColors.Gold,
+                        onClick = { onUpdateSettings(settings.copy(humanBreaks = true)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DifficultyPill(
+                        text = stringResource(R.string.home_breaker_ai),
+                        selected = !settings.humanBreaks,
+                        accent = PoolColors.AccentBlue,
+                        onClick = { onUpdateSettings(settings.copy(humanBreaks = false)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             Spacer(Modifier.height(22.dp))

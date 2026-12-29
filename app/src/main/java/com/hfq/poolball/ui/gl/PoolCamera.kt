@@ -50,13 +50,15 @@ object PoolCamera {
     val worldUp = Vec3(0f, 1f, 0f)
 
     // 第一人称：眼睛在母球后方、略高于球面，沿球杆方向看向前方。
-    private const val FP_BACK = 1.28f
+    const val FP_BACK = 1.28f
+    const val FP_MIN_BACK = 0.72f
+    const val FP_MAX_BACK = 2.35f
     private const val FP_EYE_H = 0.46f
     private const val FP_AHEAD = 1.15f
     private const val FP_TARGET_Y = 0.02f
 
     // 第三人称旋转中心向母球靠拢的比例（保留少量球桌基准偏移）
-    private const val ORBIT_CUE_FOLLOW = 0.90f
+    private const val ORBIT_CUE_FOLLOW = 0.70f
 
     fun eyeOf(pose: CameraPose, orbitTarget: Vec3 = target): Vec3 {
         val yaw = pose.yawDeg * PI.toFloat() / 180f
@@ -79,8 +81,8 @@ object PoolCamera {
     }
 
     /**
-     * 第三人称轨道相机的旋转中心：随母球（或自由球放置预览）位置做 90% 靠拢，
-     * 保留少量球台基准偏移，保证围绕球台旋转/缩放时母球始终留在视野中。
+     * 第三人称轨道相机的旋转中心：随母球位置做 70% 靠拢，
+     * 保留 30% 球台基准偏移，在保证母球可见的同时保留更多球台整体构图。
      */
     fun orbitTargetFor(snap: PoolSnapshot?): Vec3 {
         if (snap == null) return target
@@ -106,11 +108,15 @@ object PoolCamera {
      * 朝向与球杆/瞄准方向完全一致（视线水平投影 = 球杆方向）。
      * 俯仰只略微向下压，保证既能看到母球、球杆，也能看清前方目标球。
      */
-    fun buildFirstPerson(cueX: Float, cueZ: Float, dirX: Float, dirZ: Float, aspect: Float): CameraMatrices {
+    fun buildFirstPerson(
+        cueX: Float, cueZ: Float, dirX: Float, dirZ: Float, aspect: Float,
+        back: Float = FP_BACK,
+    ): CameraMatrices {
         val len = sqrt(dirX * dirX + dirZ * dirZ)
         val dx = if (len > 1e-5f) dirX / len else 1f
         val dz = if (len > 1e-5f) dirZ / len else 0f
-        val eye = Vec3(cueX - dx * FP_BACK, FP_EYE_H, cueZ - dz * FP_BACK)
+        val b = back.coerceIn(FP_MIN_BACK, FP_MAX_BACK)
+        val eye = Vec3(cueX - dx * b, FP_EYE_H, cueZ - dz * b)
         val look = Vec3(cueX + dx * FP_AHEAD, FP_TARGET_Y, cueZ + dz * FP_AHEAD)
         val view = GlMath.lookAt(eye, look, worldUp)
         val a = aspect.coerceAtLeast(0.05f)
@@ -131,21 +137,22 @@ object PoolCamera {
         snap: PoolSnapshot?,
         aspect: Float,
         orbitTarget: Vec3 = orbitTargetFor(snap),
+        fpBack: Float = FP_BACK,
     ): CameraMatrices {
         if (firstPerson && snap != null) {
             val g = snap.ghostCue
             if (g != null) {
                 // 自由球放置阶段母球暂离台面（pocketed=true），以全息预览位置为机位锚点
-                return buildFirstPerson(g.x, g.z, snap.aimDirX, snap.aimDirZ, aspect)
+                return buildFirstPerson(g.x, g.z, snap.aimDirX, snap.aimDirZ, aspect, fpBack)
             }
             if (snap.aiming) {
                 val cuePocketed = snap.balls.any { it.id == 0 && it.pocketed }
                 if (!cuePocketed) {
-                    return buildFirstPerson(snap.cueX, snap.cueZ, snap.aimDirX, snap.aimDirZ, aspect)
+                    return buildFirstPerson(snap.cueX, snap.cueZ, snap.aimDirX, snap.aimDirZ, aspect, fpBack)
                 }
             }
             if (!snap.aiming) {
-                return buildFirstPerson(snap.shotCueX, snap.shotCueZ, snap.shotDirX, snap.shotDirZ, aspect)
+                return buildFirstPerson(snap.shotCueX, snap.shotCueZ, snap.shotDirX, snap.shotDirZ, aspect, fpBack)
             }
         }
         return build(pose, aspect, orbitTarget)
@@ -192,6 +199,19 @@ class CameraController {
     @Volatile
     var renderFirstPerson: Boolean = false
         private set
+
+    /** 第一人称机位后移距离（1P 下双指捏合缩放，不复位轨道相机姿态）。 */
+    @Volatile
+    var renderFpBack: Float = PoolCamera.FP_BACK
+        private set
+
+    fun zoomFirstPerson(factor: Float) {
+        if (!renderFirstPerson) return
+        val newBack = (renderFpBack * factor).coerceIn(PoolCamera.FP_MIN_BACK, PoolCamera.FP_MAX_BACK)
+        if (newBack == renderFpBack) return
+        renderFpBack = newBack
+        onChanged?.invoke()
+    }
 
     /** 第三人称当前使用的轨道中心（GL 线程读取；主线程平滑更新）。 */
     @Volatile
@@ -299,6 +319,10 @@ class CameraController {
     fun resetAnimated() {
         cancelReset()
         setFirstPerson(false)
+        if (renderFpBack != PoolCamera.FP_BACK) {
+            renderFpBack = PoolCamera.FP_BACK
+            onChanged?.invoke()
+        }
         val start = poseState.value
         val targetYaw = nearestEquivalentYaw(start.yawDeg, CameraPose.Default.yawDeg)
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -451,11 +475,7 @@ class PoolOrbitTouchListener(
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (camera.renderFirstPerson) {
-                    // 第一人称视角方向必须与球杆一致：第二指落下时忽略本轮剩余手势
-                    mode = 3
-                    velYaw = 0f; velPitch = 0f
-                } else if (event.pointerCount >= 2) {
+                if (event.pointerCount >= 2) {
                     mode = 2
                     prevPinch = pointerDistance(event)
                     lastCentroidX = centroidX(event)
@@ -472,19 +492,26 @@ class PoolOrbitTouchListener(
                     val dx = cx - lastCentroidX
                     val dy = cy - lastCentroidY
                     val dist = pointerDistance(event)
-                    val pose = camera.poseState.value
-                    var newDist = pose.distance
-                    if (prevPinch > 1f && dist > 1f) {
-                        newDist = pose.distance * (prevPinch / dist)
+                    if (camera.renderFirstPerson) {
+                        // 第一人称：只允许双指捏合缩放（改变机位后移距离），不旋转视角，保持视角=球杆方向
+                        if (prevPinch > 1f && dist > 1f) {
+                            camera.zoomFirstPerson(prevPinch / dist)
+                        }
+                    } else {
+                        val pose = camera.poseState.value
+                        var newDist = pose.distance
+                        if (prevPinch > 1f && dist > 1f) {
+                            newDist = pose.distance * (prevPinch / dist)
+                        }
+                        camera.update(
+                            pose.copy(
+                                // 双指右拖 → 场景跟随手指向右旋转（相机绕台向左），与常见 3D 看图/地图方向一致
+                                yawDeg = pose.yawDeg + (dx / width) * 280f,
+                                pitchDeg = pose.pitchDeg + (dy / height) * 150f,
+                                distance = newDist,
+                            ),
+                        )
                     }
-                    camera.update(
-                        pose.copy(
-                            // 双指右拖 → 场景跟随手指向右旋转（相机绕台向左），与常见 3D 看图/地图方向一致
-                            yawDeg = pose.yawDeg + (dx / width) * 280f,
-                            pitchDeg = pose.pitchDeg + (dy / height) * 150f,
-                            distance = newDist,
-                        ),
-                    )
                     prevPinch = dist
                     lastCentroidX = cx; lastCentroidY = cy
                 } else if (mode == 4) {

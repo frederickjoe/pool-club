@@ -189,10 +189,10 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         return seed
     }
 
-    private fun startMatchInternal(mode: GameMode, difficulty: Difficulty) {
+    private fun startMatchInternal(mode: GameMode, difficulty: Difficulty, breaker: Int = Players.HUMAN) {
         aiJob?.cancel()
         aiJob = null
-        val m = PoolMatch(mode, difficulty, newSeed())
+        val m = PoolMatch(mode, difficulty, newSeed(), breaker)
         match = m
         matchSerial = nextSerial++
         careerRecordedFor = -1L
@@ -206,13 +206,15 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         if (m.phase == Phase.PLACE_CUE && !m.isPlacementValid()) m.resetPlacementSuggestion()
         store.saveMatch(m)
         publish()
+        if (m.phase == Phase.AI_THINKING) scheduleAiTurn()
     }
 
     fun startMatch(practice: Boolean, difficulty: Difficulty) {
         settings = settings.copy(practiceMode = practice, difficulty = difficulty)
         store.saveSettings(settings)
         playClick()
-        startMatchInternal(if (practice) GameMode.PRACTICE else GameMode.MATCH, difficulty)
+        val breaker = if (practice) Players.HUMAN else if (settings.humanBreaks) Players.HUMAN else Players.AI
+        startMatchInternal(if (practice) GameMode.PRACTICE else GameMode.MATCH, difficulty, breaker)
     }
 
     /** 菜单/结算：按当前模式与难度重新开一局（新摆球随机种子）。 */
@@ -220,7 +222,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         val m = match ?: return
         val mode = if (m.isPractice()) GameMode.PRACTICE else GameMode.MATCH
         playClick()
-        startMatchInternal(mode, m.difficulty)
+        startMatchInternal(mode, m.difficulty, m.breaker)
     }
 
     /** 离开对局返回大厅并清除自动存档。 */

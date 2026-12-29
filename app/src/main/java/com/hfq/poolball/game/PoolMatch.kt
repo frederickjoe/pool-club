@@ -105,6 +105,7 @@ class PoolMatch(
     val mode: GameMode,
     val difficulty: Difficulty,
     val seed: Long,
+    var breaker: Int = Players.HUMAN,
 ) {
     val world: PoolWorld = PoolWorld()
 
@@ -141,11 +142,12 @@ class PoolMatch(
         world.resetRackPositions(seed = seed)
         world.takeCueOffTable()
         world.resetEvents()
-        currentPlayer = Players.HUMAN
+        val starter = if (isPractice()) Players.HUMAN else if (breaker == Players.AI) Players.AI else Players.HUMAN
+        currentPlayer = starter
         humanGroup = null
         aiGroup = null
         breakDone = false
-        phase = Phase.PLACE_CUE
+        phase = if (starter == Players.AI) Phase.AI_THINKING else Phase.PLACE_CUE
         ballInHand = true
         kitchenOnly = true
         placeX = DEFAULT_PLACE_X
@@ -642,7 +644,7 @@ class PoolMatch(
 
     /** 深拷贝整个对局，用来在后台线程做 AI 推演，不影响真实对局。 */
     fun deepCopy(silent: Boolean = true): PoolMatch {
-        val m = PoolMatch(mode, difficulty, seed)
+        val m = PoolMatch(mode, difficulty, seed, breaker)
         copyStateInto(m)
         if (silent) {
             m.world.collectSounds = false
@@ -670,6 +672,7 @@ class PoolMatch(
             dw.sounds.clear()
             dw.collectSounds = false
         }
+        dst.breaker = breaker
         dst.currentPlayer = currentPlayer
         dst.humanGroup = humanGroup
         dst.aiGroup = aiGroup
@@ -705,6 +708,7 @@ class PoolMatch(
         root.put("humanGroup", humanGroup?.name ?: JSONObject.NULL)
         root.put("aiGroup", aiGroup?.name ?: JSONObject.NULL)
         root.put("breakDone", breakDone)
+        root.put("breaker", breaker)
         root.put("phase", phase.name)
         root.put("ballInHand", ballInHand)
         root.put("kitchenOnly", kitchenOnly)
@@ -755,7 +759,8 @@ class PoolMatch(
                 val mode = runCatching { GameMode.valueOf(root.optString("mode", "MATCH")) }.getOrDefault(GameMode.MATCH)
                 val difficulty = runCatching { Difficulty.valueOf(root.optString("difficulty", "NORMAL")) }.getOrDefault(Difficulty.NORMAL)
                 val seed = root.optLong("seed", 1L)
-                val m = PoolMatch(mode, difficulty, seed)
+                val breaker = if (root.optInt("breaker", Players.HUMAN) == Players.AI) Players.AI else Players.HUMAN
+                val m = PoolMatch(mode, difficulty, seed, breaker)
                 m.currentPlayer = if (root.optInt("currentPlayer", 0) == 1) 1 else 0
                 m.humanGroup = root.optString("humanGroup", "").takeIf { it == "SOLIDS" || it == "STRIPES" }?.let { BallGroup.valueOf(it) }
                 m.aiGroup = root.optString("aiGroup", "").takeIf { it == "SOLIDS" || it == "STRIPES" }?.let { BallGroup.valueOf(it) }

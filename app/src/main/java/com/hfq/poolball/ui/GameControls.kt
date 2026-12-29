@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +75,8 @@ import com.hfq.poolball.game.Difficulty
 import com.hfq.poolball.game.Phase
 import com.hfq.poolball.game.Players
 import com.hfq.poolball.game.WinReason
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -518,13 +524,13 @@ private fun AimControls(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallRoundButton(
-                        text = "−",
+                        text = "<",
                         onClick = onAimLeft,
                         contentDescription = stringResource(R.string.cd_aim_left),
                         size = 40.dp,
                     )
                     SmallRoundButton(
-                        text = "+",
+                        text = ">",
                         onClick = onAimRight,
                         contentDescription = stringResource(R.string.cd_aim_right),
                         size = 40.dp,
@@ -640,6 +646,7 @@ private fun ThinkingStrip(game: GameUi) {
     }
 }
 
+/** 圆形微调按钮：点击单步，按住约 0.28s 后每 50ms 连续触发一次。 */
 @Composable
 private fun SmallRoundButton(
     text: String,
@@ -647,17 +654,42 @@ private fun SmallRoundButton(
     contentDescription: String,
     size: Dp = 44.dp,
 ) {
+    val latestOnClick by rememberUpdatedState(onClick)
+    val pressed = remember { mutableStateOf(false) }
+    LaunchedEffect(pressed.value) {
+        if (!pressed.value) return@LaunchedEffect
+        latestOnClick()
+        delay(280)
+        while (isActive) {
+            delay(50)
+            latestOnClick()
+        }
+    }
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color(0xCC153226))
+            .background(Color(if (pressed.value) 0xE61B4A37 else 0xCC153226))
             .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { this.contentDescription = contentDescription },
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed.value = true
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        pressed.value = false
+                    }
+                }
+            }
+            .semantics {
+                this.contentDescription = contentDescription
+                role = Role.Button
+                onClick { latestOnClick(); true }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = PoolColors.Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+        Text(text = text, color = PoolColors.Gold, fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp)
     }
 }
 

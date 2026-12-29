@@ -57,6 +57,7 @@ class PoolGLView(
                         renderer.latestSnapshot,
                         aspect,
                         camera.renderOrbitTarget,
+                        camera.renderFpBack,
                     )
                 },
             ),
