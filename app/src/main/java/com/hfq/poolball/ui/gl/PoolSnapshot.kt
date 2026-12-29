@@ -20,6 +20,15 @@ data class BallSnap(
     val falling: Boolean = false,
 )
 
+/** 回放追踪相机参数：目标点、绕目标水平方位角（度）与俯仰/距离。 */
+data class ReplayCameraSnap(
+    val targetX: Float,
+    val targetZ: Float,
+    val yawDeg: Float,
+    val pitchDeg: Float = 41f,
+    val distance: Float = 3.7f,
+)
+
 /** 自由球预览：半透明母球 + 合法性光环。 */
 data class GhostCueSnap(
     val x: Float,
@@ -67,4 +76,6 @@ data class PoolSnapshot(
     val themeId: String = TableTheme.CLASSIC.id,
     /** true 时表示正在回放录像：不触发球杆动画/1P 相机，允许自由轨道旋转。 */
     val isReplay: Boolean = false,
+    /** 回放专用默认追踪相机（非空时忽略轨道相机姿态）。 */
+    val replayCamera: ReplayCameraSnap? = null,
 )

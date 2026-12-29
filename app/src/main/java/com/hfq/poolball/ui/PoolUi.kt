@@ -13,6 +13,7 @@ import com.hfq.poolball.ui.gl.GhostCueSnap
 import com.hfq.poolball.ui.gl.GlInteraction
 import com.hfq.poolball.ui.gl.GuideSnap
 import com.hfq.poolball.ui.gl.PoolSnapshot
+import com.hfq.poolball.ui.gl.ReplayCameraSnap
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -75,6 +76,9 @@ data class GameUi(
     val hasBestReplay: Boolean = false,
 )
 
+/** 回放录像的难度标签（展示用，顺序即展示顺序）。 */
+enum class ShotTag { THIN_CUT, BANK, COMBINATION, LONG, MULTI_POT, WINNING_EIGHT }
+
 /** 正在播放的精彩回放：由 ViewModel 按时间轴从录像采样当前帧。 */
 data class ReplayUi(
     val kind: Int,
@@ -84,6 +88,9 @@ data class ReplayUi(
     val finished: Boolean,
     val pottedCount: Int,
     val themeId: String,
+    val stars: Int = 0,
+    val tags: List<ShotTag> = emptyList(),
+    val camera: ReplayCameraSnap = ReplayCameraSnap(0f, 0f, 180f),
 )
 
 data class PoolUi(
@@ -154,4 +161,5 @@ fun ReplayUi.toGlSnapshot(shotSeq: Int): PoolSnapshot = PoolSnapshot(
     shotTop = 0f,
     themeId = themeId,
     isReplay = true,
+    replayCamera = camera,
 )

@@ -453,7 +453,15 @@ class PoolRenderer(
         val now = System.nanoTime()
         val pose = camera.renderPose
         val aspect = viewW.toFloat() / viewH.coerceAtLeast(1).toFloat()
-        val cam = PoolCamera.buildFrame(pose, camera.renderFirstPerson, snap, aspect, camera.renderOrbitTarget, camera.renderFpBack)
+        val rc = snap?.replayCamera
+        val cam = if (snap != null && snap.isReplay && rc != null) {
+            PoolCamera.buildReplay(
+                rc.targetX, rc.targetZ, rc.yawDeg, rc.pitchDeg,
+                rc.distance * camera.replayZoom, aspect,
+            )
+        } else {
+            PoolCamera.buildFrame(pose, camera.renderFirstPerson, snap, aspect, camera.renderOrbitTarget, camera.renderFpBack)
+        }
         frameViewProj = cam.viewProj
         frameCamPos = cam.eye
         if (snap != null) {

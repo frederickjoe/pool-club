@@ -1050,6 +1050,9 @@ fun ReplayOverlay(
         else -> "0.5"
     }
     val pillShape = RoundedCornerShape(50)
+    val tagLabels = replay.tags.take(4).map { shotTagLabel(it) }
+    val tagLine = tagLabels.joinToString(" · ")
+    val starLine = if (replay.stars > 0) "★".repeat(replay.stars) + "☆".repeat(5 - replay.stars) else ""
     Box(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -1060,7 +1063,7 @@ fun ReplayOverlay(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.width(42.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
                     modifier = Modifier
                         .clip(pillShape)
@@ -1072,6 +1075,17 @@ fun ReplayOverlay(
                     Box(Modifier.size(6.dp).clip(CircleShape).background(PoolColors.Gold))
                     Spacer(Modifier.width(8.dp))
                     Text(text = title, color = PoolColors.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                if (replay.pottedCount > 0 && (starLine.isNotEmpty() || tagLine.isNotEmpty())) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = listOf(starLine, tagLine).filter { it.isNotEmpty() }.joinToString("  ·  "),
+                        color = PoolColors.GoldBright,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1.5f), 4f)),
+                    )
                 }
             }
             GlassIconButton(onClick = onClose, contentDescription = stringResource(R.string.cd_replay_close)) {
@@ -1144,3 +1158,16 @@ private fun ReplayPillButton(text: String, onClick: () -> Unit, highlight: Boole
         )
     }
 }
+
+
+@Composable
+private fun shotTagLabel(tag: ShotTag): String = stringResource(
+    when (tag) {
+        ShotTag.THIN_CUT -> R.string.tag_thin_cut
+        ShotTag.BANK -> R.string.tag_bank
+        ShotTag.COMBINATION -> R.string.tag_combination
+        ShotTag.LONG -> R.string.tag_long
+        ShotTag.MULTI_POT -> R.string.tag_multi_pot
+        ShotTag.WINNING_EIGHT -> R.string.tag_winning_eight
+    }
+)

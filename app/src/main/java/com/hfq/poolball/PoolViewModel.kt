@@ -26,8 +26,10 @@ import com.hfq.poolball.ui.GameUi
 import com.hfq.poolball.ui.HomeUi
 import com.hfq.poolball.ui.PoolUi
 import com.hfq.poolball.ui.ReplayUi
+import com.hfq.poolball.ui.ShotTag
 import com.hfq.poolball.ui.gl.BallSnap
 import com.hfq.poolball.ui.gl.GuideSnap
+import com.hfq.poolball.ui.gl.ReplayCameraSnap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -35,9 +37,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Random
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
@@ -45,11 +49,24 @@ import kotlin.math.sin
 /** 一帧回放录像：时间（秒）与全部球的状态。 */
 private data class ReplayFrame(val t: Float, val balls: List<BallSnap>)
 
-/** 完整一杆录像：录制帧序列、总时长与进球数。 */
+/** 一杆精彩度分析：星级、标签与综合评分（用于挑选本局最佳球）。 */
+private data class ShotAnalysis(
+    val stars: Int,
+    val tags: List<ShotTag>,
+    val score: Int,
+)
+
+/** 完整一杆录像：录制帧序列、总时长、进球数与精彩度信息。 */
 private class ReplayRecording(
     val frames: List<ReplayFrame>,
     val duration: Float,
     val pottedCount: Int,
+    val stars: Int,
+    val tags: List<ShotTag>,
+    /** 回放追踪主角球：0=母球；进球后切到被打进的球（无进球时退化为第一颗被击中的球）。 */
+    val trackBallId: Int,
+    /** 追踪目标从母球切换到 [trackBallId] 的录像时间点（秒）。 */
+    val trackSwitchT: Float,
 )
 
 /** 正在播放的回放状态。 */
@@ -59,7 +76,15 @@ private class ReplayPlayback(
     var t: Float = 0f,
     var speed: Float = 0.5f,
     var finished: Boolean = false,
-)
+) {
+    // 默认追踪相机状态（主线程更新；位置与朝向均平滑过渡，避免切球/反弹时角度突变）
+    var camInit: Boolean = false
+    var camTargetX: Float = 0f
+    var camTargetZ: Float = 0f
+    var camYaw: Float = Math.PI.toFloat()
+    var camHasDir: Boolean = false
+    var camLastNanos: Long = 0L
+}
 
 /** 供 GL 出杆动画使用的最近一次击球信息（击球瞬间的母球位置与方向）。 */
 private data class StrikeInfo(
@@ -478,13 +503,209 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
             frames[frames.size - 1] = ReplayFrame(duration, finalBalls)
         }
         val potted = m.lastPotted.count { it in 1..15 }
-        val rec = ReplayRecording(frames.toList(), duration, potted)
+        val finalFrames = frames.toList()
+        val analysis = analyzeShotComplexity(finalFrames, m, potted)
+        val tracking = chooseTrackedBall(finalFrames, m)
+        val rec = ReplayRecording(
+            finalFrames, duration, potted, analysis.stars, analysis.tags,
+            tracking.first, tracking.second,
+        )
         lastReplay = rec
-        val score = potted * 10 + (if (m.phase == Phase.GAME_OVER && m.winner != null) 100 else 0)
-        if (score > bestReplayScore && (potted > 0 || score >= 100)) {
-            bestReplayScore = score
+        val lostMatch = m.phase == Phase.GAME_OVER && m.winner != null && m.winner != m.lastShotShooter
+        val validHighlight = potted > 0 && !m.lastShotFoul && !lostMatch
+        if (validHighlight && analysis.score > bestReplayScore) {
+            bestReplayScore = analysis.score
             bestReplay = rec
         }
+    }
+
+    /**
+     * 选择回放追踪的主角球与切换时刻：优先第一颗被打进的目标球（从母球视角切到进球轨迹），
+     * 没进球时跟随第一颗被母球击中的球；都没有则始终跟随母球。
+     */
+    private fun chooseTrackedBall(frames: List<ReplayFrame>, m: PoolMatch): Pair<Int, Float> {
+        if (frames.isEmpty()) return 0 to 0f
+        val firstBalls = frames.first().balls.associateBy { it.id }
+        var candidateId = 0
+        var potT = Float.MAX_VALUE
+        // 1) 优先最早落袋的目标球（忽略开球前已经落袋的球）
+        for (id in m.lastPotted) {
+            if (id !in 1..15) continue
+            val start = firstBalls[id] ?: continue
+            if (start.pocketed || start.falling) continue
+            var t: Float? = null
+            for (i in 1 until frames.size) {
+                val b = frames[i].balls.firstOrNull { it.id == id } ?: continue
+                if (b.falling || b.pocketed) { t = frames[i].t; break }
+            }
+            if (t != null && t < potT) { potT = t; candidateId = id }
+        }
+        // 2) 没有进球时退化到第一颗被母球击中的目标球
+        if (candidateId == 0) {
+            val hit = m.world.events.firstHit
+            if (hit in 1..15) {
+                val start = firstBalls[hit]
+                if (start != null && !start.pocketed && !start.falling) candidateId = hit
+            }
+        }
+        if (candidateId == 0) return 0 to 0f
+        // 3) 找到该球第一次明显移动的帧作为镜头切换点（母球→目标球）
+        val start = firstBalls[candidateId] ?: return 0 to 0f
+        for (i in 1 until frames.size) {
+            val b = frames[i].balls.firstOrNull { it.id == candidateId } ?: continue
+            val moved = hypot((b.x - start.x).toDouble(), (b.z - start.z).toDouble())
+            if (moved > 0.018) return candidateId to frames[i].t
+        }
+        return if (candidateId == 0) 0 to 0f else candidateId to (if (potT < Float.MAX_VALUE) maxOf(0f, potT - 0.03f) else 0f)
+    }
+
+    /**
+     * 最佳球不只看进球数：按每颗进球的角度、距离、翻袋/碰库、组合球、多球连进、
+     * 母球走位距离与制胜 8 号综合评分；犯规或输球的杆不计入最佳。
+     */
+    private fun analyzeShotComplexity(frames: List<ReplayFrame>, m: PoolMatch, pottedCount: Int): ShotAnalysis {
+        if (frames.isEmpty()) return ShotAnalysis(1, emptyList(), 0)
+        val firstFrame = frames.first().balls
+        val cueStart = firstFrame.firstOrNull { it.id == 0 }
+        val pottedIds = m.lastPotted.filter { it in 1..15 }
+        val firstHit = m.world.events.firstHit
+        val tags = LinkedHashSet<ShotTag>()
+        // 开球杆只按进球数与母球行程计分，不套用薄球/翻袋/组合球等标签（开球碰撞链随机性大）
+        val isBreakShot = m.shotCount <= 1
+        var score = 100f + pottedCount * 22f
+        if (pottedCount >= 2) {
+            tags += ShotTag.MULTI_POT
+            score += (pottedCount - 1) * 12f
+        }
+        // 母球走位距离：走位越远、控制越难，适度加分（封顶避免无限膨胀）
+        var cueTravel = 0f
+        var prevCue = cueStart
+        for (i in 1 until frames.size) {
+            val cur = frames[i].balls.firstOrNull { it.id == 0 } ?: continue
+            if (prevCue != null && !cur.pocketed && !cur.falling) {
+                cueTravel += hypot((cur.x - prevCue.x).toDouble(), (cur.z - prevCue.z).toDouble()).toFloat()
+            }
+            prevCue = cur
+        }
+        score += cueTravel.coerceAtMost(4.5f) * 5f
+        if (isBreakShot) {
+            val orderedBreakTags = ShotTag.entries.filter { it in tags }
+            val breakScore = score.toInt().coerceAtLeast(0)
+            val breakStars = when {
+                breakScore >= 380 -> 5
+                breakScore >= 300 -> 4
+                breakScore >= 230 -> 3
+                breakScore >= 175 -> 2
+                else -> 1
+            }
+            return ShotAnalysis(breakStars, orderedBreakTags, breakScore)
+        }
+
+        var potIndex = 0
+        for (id in pottedIds) {
+            val start = firstFrame.firstOrNull { it.id == id } ?: continue
+            // 找到该球开始下落的帧与所进袋口
+            var potFrame = -1
+            var pocketIdx = -1
+            for (i in 1 until frames.size) {
+                val b = frames[i].balls.firstOrNull { it.id == id } ?: continue
+                if (b.falling || b.pocketed) {
+                    potFrame = i
+                    pocketIdx = b.pocketIndex
+                    break
+                }
+            }
+            if (pocketIdx !in PoolSpec.pockets.indices) {
+                pocketIdx = m.world.balls[id].pocketIndex
+            }
+            if (pocketIdx !in PoolSpec.pockets.indices) { potIndex++; continue }
+            val pocket = PoolSpec.pockets[pocketIdx]
+            val px = pocket.x.toFloat()
+            val pz = pocket.z.toFloat()
+            val cueX = cueStart?.x ?: start.x
+            val cueZ = cueStart?.z ?: start.z
+            val inX = start.x - cueX
+            val inZ = start.z - cueZ
+            val outX = px - start.x
+            val outZ = pz - start.z
+            val inLen = hypot(inX.toDouble(), inZ.toDouble()).toFloat()
+            val outLen = hypot(outX.toDouble(), outZ.toDouble()).toFloat()
+            var cutDeg = 0f
+            if (inLen > 1e-4f && outLen > 1e-4f) {
+                val dot = ((inX * outX + inZ * outZ) / (inLen * outLen)).coerceIn(-1f, 1f)
+                cutDeg = Math.toDegrees(acos(dot.toDouble())).toFloat().coerceIn(0f, 90f)
+            }
+            val distNorm = (outLen / 1.0f).coerceIn(0f, 1.5f)
+            var potScore = 20f + cutDeg * 0.9f + distNorm * 22f
+            if (cutDeg >= 48f) {
+                tags += ShotTag.THIN_CUT
+                potScore += 12f
+            }
+            if (outLen > 0.85f || inLen > 0.9f) {
+                tags += ShotTag.LONG
+                potScore += 8f
+            }
+            // 翻袋/碰库：目标球在入袋前贴近库边，并且轨迹在库边发生明显折返（排除单纯贴库进袋）
+            var nearRail = false
+            var turnSum = 0f
+            var prevHeading: Float? = null
+            var prevX = start.x
+            var prevZ = start.z
+            val traceEnd = if (potFrame > 0) potFrame else frames.size - 1
+            for (i in 1..traceEnd) {
+                val b = frames[i].balls.firstOrNull { it.id == id } ?: break
+                if (b.falling || b.pocketed) break
+                val dx = b.x - prevX
+                val dz = b.z - prevZ
+                val d = hypot(dx.toDouble(), dz.toDouble()).toFloat()
+                if (d > 0.004f) {
+                    if (kotlin.math.abs(b.x) >= PoolSpec.PLAY_L - 0.06f ||
+                        kotlin.math.abs(b.z) >= PoolSpec.PLAY_W - 0.06f
+                    ) {
+                        nearRail = true
+                    }
+                    val heading = atan2(dz, dx)
+                    val prevH = prevHeading
+                    if (prevH != null) {
+                        var diff = heading - prevH
+                        while (diff > Math.PI.toFloat()) diff -= (2.0 * Math.PI).toFloat()
+                        while (diff < -Math.PI.toFloat()) diff += (2.0 * Math.PI).toFloat()
+                        if (kotlin.math.abs(diff) > 0.18f) {
+                            turnSum += kotlin.math.abs(diff)
+                        }
+                    }
+                    prevHeading = heading
+                    prevX = b.x
+                    prevZ = b.z
+                }
+            }
+            if (nearRail && turnSum > 0.35f) {
+                tags += ShotTag.BANK
+                potScore += 35f
+            }
+            if (firstHit != -1 && id != firstHit) {
+                tags += ShotTag.COMBINATION
+                potScore += 28f
+            }
+            score += potScore * (if (potIndex == 0) 1f else 0.85f)
+            potIndex++
+        }
+        val wonMatch = m.phase == Phase.GAME_OVER && m.winner != null && m.winner == m.lastShotShooter
+        if (wonMatch) {
+            tags += ShotTag.WINNING_EIGHT
+            score += 45f
+        }
+        if (m.lastShotFoul) score -= 200f
+        val finalScore = score.toInt().coerceAtLeast(0)
+        val orderedTags = ShotTag.entries.filter { it in tags }
+        val stars = when {
+            finalScore >= 380 -> 5
+            finalScore >= 300 -> 4
+            finalScore >= 230 -> 3
+            finalScore >= 175 -> 2
+            else -> 1
+        }
+        return ShotAnalysis(stars, orderedTags, finalScore)
     }
 
     fun playLastReplay() = startReplay(lastReplay, 0)
@@ -508,6 +729,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         val rp = replayPlayback ?: return
         rp.t = 0f
         rp.finished = false
+        rp.camInit = false
         playClick()
         publish()
     }
@@ -581,17 +803,79 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 目标球在录像时刻 t 的前进方向角（弧度）；球静止/下落时返回 null，保持上一朝向避免抖动。 */
+    private fun trackDirection(rec: ReplayRecording, ballId: Int, t: Float): Float? {
+        val cur = sampleReplay(rec, t).firstOrNull { it.id == ballId } ?: return null
+        fun dirFrom(dtSign: Float): Float? {
+            val t2 = (t + dtSign * 0.055f).coerceIn(0f, rec.duration)
+            if (kotlin.math.abs(t2 - t) < 0.015f) return null
+            val other = sampleReplay(rec, t2).firstOrNull { it.id == ballId } ?: return null
+            val dx = if (dtSign > 0) other.x - cur.x else cur.x - other.x
+            val dz = if (dtSign > 0) other.z - cur.z else cur.z - other.z
+            if (hypot(dx.toDouble(), dz.toDouble()) < 0.004) return null
+            return atan2(dz.toDouble(), dx.toDouble()).toFloat()
+        }
+        return dirFrom(-1f) ?: dirFrom(1f)
+    }
+
     private fun buildReplayUi(): ReplayUi? {
         val rp = replayPlayback ?: return null
-        val dur = rp.recording.duration.coerceAtLeast(0.01f)
+        val rec = rp.recording
+        val dur = rec.duration.coerceAtLeast(0.01f)
+        val balls = sampleReplay(rec, rp.t)
+        // 追踪主角：母球 -> 被打进的球（无进球时第一颗被击中的球），切换点在录像中预先计算
+        val trackId = if (rec.trackBallId != 0 && rp.t >= rec.trackSwitchT) rec.trackBallId else 0
+        val targetBall = balls.firstOrNull { it.id == trackId }
+            ?: balls.firstOrNull { it.id == 0 }
+            ?: balls.firstOrNull()
+        val dir = if (targetBall != null) trackDirection(rec, targetBall.id, rp.t) else null
+        val now = System.nanoTime()
+        if (targetBall != null) {
+            if (!rp.camInit) {
+                rp.camTargetX = targetBall.x
+                rp.camTargetZ = targetBall.z
+                rp.camYaw = if (dir != null) normalizeAngle((dir + Math.PI).toDouble()).toFloat() else Math.PI.toFloat()
+                rp.camHasDir = dir != null
+                rp.camLastNanos = now
+                rp.camInit = true
+            } else {
+                val dt = ((now - rp.camLastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                rp.camLastNanos = now
+                if (dt > 0f) {
+                    // 位置平滑追赶：切到目标球时从接触点柔和滑过去，不跳镜
+                    val kPos = 1f - exp(-dt / 0.11f)
+                    rp.camTargetX += (targetBall.x - rp.camTargetX) * kPos
+                    rp.camTargetZ += (targetBall.z - rp.camTargetZ) * kPos
+                    // 朝向平滑跟随球前进方向：指数收敛 + 最大角速度限制，碰撞/反弹不突变
+                    if (dir != null) {
+                        rp.camHasDir = true
+                        val desiredYaw = normalizeAngle((dir + Math.PI).toDouble()).toFloat()
+                        val diff = normalizeAngle((desiredYaw - rp.camYaw).toDouble()).toFloat()
+                        val kYaw = 1f - exp(-dt / 0.30f)
+                        var step = diff * kYaw
+                        val maxStep = 2.4f * dt
+                        if (step > maxStep) step = maxStep
+                        else if (step < -maxStep) step = -maxStep
+                        rp.camYaw = normalizeAngle((rp.camYaw + step).toDouble()).toFloat()
+                    }
+                }
+            }
+        }
         return ReplayUi(
             kind = rp.kind,
-            balls = sampleReplay(rp.recording, rp.t),
+            balls = balls,
             progress = (rp.t / dur).coerceIn(0f, 1f),
             speed = rp.speed,
             finished = rp.finished,
-            pottedCount = rp.recording.pottedCount,
+            pottedCount = rec.pottedCount,
             themeId = settings.theme,
+            stars = rec.stars,
+            tags = rec.tags,
+            camera = ReplayCameraSnap(
+                targetX = rp.camTargetX,
+                targetZ = rp.camTargetZ,
+                yawDeg = Math.toDegrees(rp.camYaw.toDouble()).toFloat(),
+            ),
         )
     }
 

@@ -80,6 +80,32 @@ object PoolCamera {
         return CameraMatrices(eye, orbitTarget, view, proj, viewProj, FOV_Y, a)
     }
 
+    /** 回放追踪相机：围绕追踪目标，水平方位 yaw 与球前进方向相反（相机在球后方看向前方）。 */
+    fun buildReplay(
+        targetX: Float,
+        targetZ: Float,
+        yawDeg: Float,
+        pitchDeg: Float,
+        distance: Float,
+        aspect: Float,
+    ): CameraMatrices {
+        val yaw = yawDeg * PI.toFloat() / 180f
+        val pitch = pitchDeg * PI.toFloat() / 180f
+        val look = Vec3(targetX, 0f, targetZ)
+        val cp = cos(pitch)
+        val d = distance.coerceIn(1.2f, 9f)
+        val eye = Vec3(
+            look.x + d * cp * cos(yaw),
+            d * sin(pitch),
+            look.z + d * cp * sin(yaw),
+        )
+        val view = GlMath.lookAt(eye, look, worldUp)
+        val a = aspect.coerceAtLeast(0.05f)
+        val proj = GlMath.perspective(FOV_Y, a, NEAR, FAR)
+        val viewProj = GlMath.multiply(proj, view)
+        return CameraMatrices(eye, look, view, proj, viewProj, FOV_Y, a)
+    }
+
     /**
      * 第三人称轨道相机的旋转中心：随母球位置做 70% 靠拢，
      * 保留 30% 球台基准偏移，在保证母球可见的同时保留更多球台整体构图。
@@ -203,6 +229,23 @@ class CameraController {
     /** 正在播放回放时强制使用第三人称轨道交互（即使当前选的是 1P）。 */
     @Volatile
     var interactingReplay: Boolean = false
+
+    /** 回放追踪相机的缩放倍数（双指捏合）。 */
+    @Volatile
+    var replayZoom: Float = 1f
+        private set
+
+    fun zoomReplay(factor: Float) {
+        if (!interactingReplay) return
+        val z = (replayZoom * factor).coerceIn(0.55f, 1.8f)
+        if (z == replayZoom) return
+        replayZoom = z
+        onChanged?.invoke()
+    }
+
+    fun resetReplayZoom() {
+        replayZoom = 1f
+    }
 
     /** 第一人称机位后移距离（1P 下双指捏合缩放，不复位轨道相机姿态）。 */
     @Volatile
@@ -470,8 +513,8 @@ class PoolOrbitTouchListener(
                 velYaw = 0f; velPitch = 0f
                 lastMoveTime = event.eventTime
                 mode = if (inter == GlInteraction.ORBIT_ONLY) {
-                    // 第一人称下视角固定跟随球杆，单指不再旋转轨道相机；回放时允许自由旋转
-                    if (camera.renderFirstPerson && !camera.interactingReplay) 0 else 1
+                    // 第一人称下视角固定跟随球杆，回放由自动追踪镜头接管，单指都不旋转轨道相机
+                    if (camera.interactingReplay || camera.renderFirstPerson) 0 else 1
                 } else 4 // 4 = interactive single (aim/place)
                 if (inter == GlInteraction.PLACE) {
                     dispatchTablePoint(event.x, event.y)
@@ -496,7 +539,12 @@ class PoolOrbitTouchListener(
                     val dx = cx - lastCentroidX
                     val dy = cy - lastCentroidY
                     val dist = pointerDistance(event)
-                    if (camera.renderFirstPerson && !camera.interactingReplay) {
+                    if (camera.interactingReplay) {
+                        // 回放追踪镜头：双指只调整缩放倍数，不手动旋转（保持镜头始终跟随球的前进方向）
+                        if (prevPinch > 1f && dist > 1f) {
+                            camera.zoomReplay(prevPinch / dist)
+                        }
+                    } else if (camera.renderFirstPerson) {
                         // 第一人称：只允许双指捏合缩放（改变机位后移距离），不旋转视角，保持视角=球杆方向
                         if (prevPinch > 1f && dist > 1f) {
                             camera.zoomFirstPerson(prevPinch / dist)
