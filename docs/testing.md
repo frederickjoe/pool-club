@@ -212,6 +212,11 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - **1P 缩放**：第一人称下双指捏合调整 `renderFpBack`（`0.72m~2.35m`，默认 `1.28m`），不改变 yaw/pitch；重置视角同时退出 1P 并复位 `renderFpBack`。模拟器用 evdev 多点触控注入两指由 (420,1250)/(660,1250) 向外展开到间距 680px：1P 画面镜头明显拉近、母球放大、瞄准方向与目标线保持不动，前后截图差异 1227548 像素；随后单指滑动瞄准仍按相对位移转向，1P 贴右下角袋口斜向瞄准无黑块/穿模。
 - **开球方选择**：首页新增「开球方：你先开球 / 对手先开球」，写入 `AppSettings.humanBreaks` 与 `poolball_prefs.human_breaks`，自由练习固定玩家开球；`PoolMatch.breaker` 随存档保存，旧存档缺省为人类。模拟器实测选择「对手先开球」→ 开始对局后直接进入 AI 开球（`球在滚动`），AI 在开球线后放置母球并完成开球，约 12 秒后回到「你的回合」，球堆散开、未换错阶段；`logcat` 无 `FATAL EXCEPTION` / GL 错误；55 个单测全绿。
 
+## 4.18 首页单屏紧凑布局（2026-12-29）
+
+- 反馈真机上主菜单过长会滚动：原因是首页在 360dp 宽真机（1080×2344，480dpi）垂直内容约 870dp，超过可用高度。整体压缩：标题 42→34sp、球图标区 94→70dp、生涯卡片 padding/数值字号收紧、模式卡 100→84dp、难度/开球 pills 42→40dp、主按钮 60→54dp、次要按钮 48→42dp，并收紧各段间距；仍保留 `verticalScroll` 作为极小屏/大字体兜底。
+- 模拟器设置 `wm size 1080x2344`、`wm density 480` 模拟真机尺寸：中英文首页完整显示到底部「纯本地离线 · 无需网络 / Local only · No network needed」（bounds 底部约 2142px，距 2344 底边约 200px 余量），上滑前后截图差异 0 像素（无滚动）；模式卡中英文描述均完整无截断；`logcat` 无 `FATAL EXCEPTION` / GL 错误；55 个单测全绿。
+
 ## 5. 真机补充建议（有真机时）
 
 - 在 1080p/2K 真机上检查帧率与首帧耗时（SwiftShader 模拟器不代表真机 GPU 性能；真机首帧应远快于 3 s）。
