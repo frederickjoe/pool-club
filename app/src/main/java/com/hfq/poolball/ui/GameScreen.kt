@@ -65,6 +65,7 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
     val game = ui.game ?: return
     val camera = remember { CameraController() }
     val firstPerson by camera.firstPersonState
+    val replayManual by camera.replayManualState
 
     var showMenu by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
@@ -109,8 +110,10 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
         if (replay != null) {
             ReplayOverlay(
                 replay = replay,
+                manual = replayManual,
+                onResumeTracking = { camera.resumeReplayAuto() },
                 onClose = vm::stopReplay,
-                onRestart = vm::restartReplay,
+                onRestart = { camera.resetReplayView(); vm.restartReplay() },
                 onCycleSpeed = vm::cycleReplaySpeed,
             )
         } else {

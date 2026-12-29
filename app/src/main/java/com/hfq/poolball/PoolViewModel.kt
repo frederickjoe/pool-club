@@ -851,9 +851,10 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
                         rp.camHasDir = true
                         val desiredYaw = normalizeAngle((dir + Math.PI).toDouble()).toFloat()
                         val diff = normalizeAngle((desiredYaw - rp.camYaw).toDouble()).toFloat()
-                        val kYaw = 1f - exp(-dt / 0.30f)
+                        // 更平缓的视角跟随：时间常数 0.50s + 最大角速度 1.4 rad/s（约 80°/s）
+                        val kYaw = 1f - exp(-dt / 0.50f)
                         var step = diff * kYaw
-                        val maxStep = 2.4f * dt
+                        val maxStep = 1.4f * dt
                         if (step > maxStep) step = maxStep
                         else if (step < -maxStep) step = -maxStep
                         rp.camYaw = normalizeAngle((rp.camYaw + step).toDouble()).toFloat()

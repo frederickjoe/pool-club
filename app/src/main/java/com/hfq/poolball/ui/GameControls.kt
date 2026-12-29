@@ -1038,6 +1038,8 @@ private fun winReasonText(reason: WinReason?, humanWon: Boolean): String {
 @Composable
 fun ReplayOverlay(
     replay: ReplayUi,
+    manual: Boolean = false,
+    onResumeTracking: () -> Unit = {},
     onClose: () -> Unit,
     onRestart: () -> Unit,
     onCycleSpeed: () -> Unit,
@@ -1087,6 +1089,23 @@ fun ReplayOverlay(
                         style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1.5f), 4f)),
                     )
                 }
+                if (manual) {
+                    Spacer(Modifier.height(7.dp))
+                    val chipShape = RoundedCornerShape(50)
+                    Text(
+                        text = stringResource(R.string.replay_resume_auto),
+                        color = PoolColors.GoldBright,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(chipShape)
+                            .background(Color(0xD90B1F17))
+                            .border(1.dp, PoolColors.Gold.copy(alpha = 0.40f), chipShape)
+                            .clickable(role = Role.Button, onClick = onResumeTracking)
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    )
+                }
             }
             GlassIconButton(onClick = onClose, contentDescription = stringResource(R.string.cd_replay_close)) {
                 Icon(
@@ -1126,7 +1145,7 @@ fun ReplayOverlay(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.replay_hint),
+                text = stringResource(if (manual) R.string.replay_hint_manual else R.string.replay_hint),
                 color = Color.White.copy(alpha = 0.68f),
                 fontSize = 10.5.sp,
                 textAlign = TextAlign.Center,

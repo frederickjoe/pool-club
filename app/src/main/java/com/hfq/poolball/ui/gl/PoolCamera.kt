@@ -235,6 +235,33 @@ class CameraController {
     var replayZoom: Float = 1f
         private set
 
+    /** 回放手动自由视角状态（Compose 读取用于显示「恢复自动追踪」提示）。 */
+    val replayManualState = mutableStateOf(false)
+
+    /** 用户拖动后进入手动自由视角：停止自动追踪路线，保留当前相机位置无跳变接管。 */
+    @Volatile
+    var replayManual: Boolean = false
+        private set
+
+    @Volatile
+    var renderReplayPose: CameraPose = CameraPose.Default
+        private set
+
+    @Volatile
+    var renderReplayTarget: Vec3 = PoolCamera.target
+        private set
+
+    @Volatile
+    private var replayAutoTargetX: Float = 0f
+    @Volatile
+    private var replayAutoTargetZ: Float = 0f
+    @Volatile
+    private var replayAutoYawDeg: Float = 180f
+    @Volatile
+    private var replayAutoPitchDeg: Float = 41f
+    @Volatile
+    private var replayAutoDistance: Float = 3.7f
+
     fun zoomReplay(factor: Float) {
         if (!interactingReplay) return
         val z = (replayZoom * factor).coerceIn(0.55f, 1.8f)
@@ -243,8 +270,72 @@ class CameraController {
         onChanged?.invoke()
     }
 
-    fun resetReplayZoom() {
+    fun onReplayEnter() {
+        replayManual = false
+        replayManualState.value = false
         replayZoom = 1f
+    }
+
+    fun onReplayExit() {
+        replayManual = false
+        replayManualState.value = false
+        replayZoom = 1f
+    }
+
+    /** 每次回放快照到达时记录自动追踪相机的最新参数，供用户拖动时无缝接管。 */
+    fun setReplayAutoCamera(targetX: Float, targetZ: Float, yawDeg: Float, pitchDeg: Float, distance: Float) {
+        replayAutoTargetX = targetX
+        replayAutoTargetZ = targetZ
+        replayAutoYawDeg = yawDeg
+        replayAutoPitchDeg = pitchDeg
+        replayAutoDistance = distance
+    }
+
+    /** 首次拖动时从当前自动镜头状态无缝切到手动自由视角。 */
+    fun enterReplayManualIfNeeded() {
+        if (replayManual) return
+        replayManual = true
+        replayManualState.value = true
+        renderReplayPose = CameraPose(
+            yawDeg = replayAutoYawDeg,
+            pitchDeg = replayAutoPitchDeg.coerceIn(CameraPose.MIN_PITCH, CameraPose.MAX_PITCH),
+            distance = (replayAutoDistance * replayZoom).coerceIn(CameraPose.MIN_DISTANCE, CameraPose.MAX_DISTANCE),
+        )
+        renderReplayTarget = Vec3(replayAutoTargetX, 0f, replayAutoTargetZ)
+        onChanged?.invoke()
+    }
+
+    fun rotateReplayManual(deltaYawDeg: Float, deltaPitchDeg: Float) {
+        if (!replayManual) return
+        val p = renderReplayPose
+        renderReplayPose = p.copy(
+            yawDeg = p.yawDeg + deltaYawDeg,
+            pitchDeg = (p.pitchDeg + deltaPitchDeg).coerceIn(CameraPose.MIN_PITCH, CameraPose.MAX_PITCH),
+        )
+        onChanged?.invoke()
+    }
+
+    fun zoomReplayManual(factor: Float) {
+        if (!replayManual) return
+        val p = renderReplayPose
+        val nd = (p.distance * factor).coerceIn(CameraPose.MIN_DISTANCE, CameraPose.MAX_DISTANCE)
+        if (nd == p.distance) return
+        renderReplayPose = p.copy(distance = nd)
+        onChanged?.invoke()
+    }
+
+    fun resumeReplayAuto() {
+        if (!replayManual) return
+        replayManual = false
+        replayManualState.value = false
+        onChanged?.invoke()
+    }
+
+    fun resetReplayView() {
+        replayManual = false
+        replayManualState.value = false
+        replayZoom = 1f
+        onChanged?.invoke()
     }
 
     /** 第一人称机位后移距离（1P 下双指捏合缩放，不复位轨道相机姿态）。 */
@@ -513,8 +604,9 @@ class PoolOrbitTouchListener(
                 velYaw = 0f; velPitch = 0f
                 lastMoveTime = event.eventTime
                 mode = if (inter == GlInteraction.ORBIT_ONLY) {
-                    // 第一人称下视角固定跟随球杆，回放由自动追踪镜头接管，单指都不旋转轨道相机
-                    if (camera.interactingReplay || camera.renderFirstPerson) 0 else 1
+                    // 第一人称下视角固定跟随球杆；回放中单指按下先待命，拖动后接管为手动自由视角
+                    if (camera.interactingReplay) 5
+                    else if (camera.renderFirstPerson) 0 else 1
                 } else 4 // 4 = interactive single (aim/place)
                 if (inter == GlInteraction.PLACE) {
                     dispatchTablePoint(event.x, event.y)
@@ -540,9 +632,13 @@ class PoolOrbitTouchListener(
                     val dy = cy - lastCentroidY
                     val dist = pointerDistance(event)
                     if (camera.interactingReplay) {
-                        // 回放追踪镜头：双指只调整缩放倍数，不手动旋转（保持镜头始终跟随球的前进方向）
+                        // 回放：自动追踪时双指只缩放；已进入手动自由视角后双指可同时旋转+缩放
                         if (prevPinch > 1f && dist > 1f) {
-                            camera.zoomReplay(prevPinch / dist)
+                            val factor = prevPinch / dist
+                            if (camera.replayManual) camera.zoomReplayManual(factor) else camera.zoomReplay(factor)
+                        }
+                        if (camera.replayManual && (dx != 0f || dy != 0f)) {
+                            camera.rotateReplayManual((dx / width) * 280f, (dy / height) * 150f)
                         }
                     } else if (camera.renderFirstPerson) {
                         // 第一人称：只允许双指捏合缩放（改变机位后移距离），不旋转视角，保持视角=球杆方向
@@ -566,6 +662,20 @@ class PoolOrbitTouchListener(
                     }
                     prevPinch = dist
                     lastCentroidX = cx; lastCentroidY = cy
+                } else if (mode == 5) {
+                    // 回放单指拖动：超过 touchSlop 后从当前自动追踪镜头无缝切到手动自由视角
+                    val dist = hypot((event.x - downX).toDouble(), (event.y - downY).toDouble())
+                    if (!moved && dist > touchSlop) {
+                        moved = true
+                        camera.enterReplayManualIfNeeded()
+                        lastX = event.x; lastY = event.y
+                    }
+                    if (moved) {
+                        val dx = event.x - lastX
+                        val dy = event.y - lastY
+                        camera.rotateReplayManual((dx / width) * 300f, (dy / height) * 150f)
+                        lastX = event.x; lastY = event.y
+                    }
                 } else if (mode == 4) {
                     if (interaction() == GlInteraction.AIM) {
                         // 单指相对滑动控制球杆方向转动，不做绝对落点定位

@@ -183,11 +183,13 @@
     <string name="tag_long">远台</string>
     <string name="tag_multi_pot">多球连进</string>
     <string name="tag_winning_eight">制胜 8 号</string>
+    <string name="replay_hint_manual">自由视角 · 拖动旋转 / 双指缩放</string>
+    <string name="replay_resume_auto">手动视角 · 点击恢复自动追踪</string>
     <string name="replay_last">上一杆回放</string>
     <string name="replay_best">本局最佳进球</string>
     <string name="replay_slow">慢动作</string>
     <string name="replay_restart">重播</string>
-    <string name="replay_hint">回放镜头自动追踪球路 · 双指捏合缩放</string>
+    <string name="replay_hint">自动追踪球路 · 拖动切换自由视角 · 双指缩放</string>
     <string name="cd_replay_close">退出回放</string>
     <string name="over_replay_best">回放最佳球</string>
     <string name="menu_rerack_confirm_title">重新开球？</string>

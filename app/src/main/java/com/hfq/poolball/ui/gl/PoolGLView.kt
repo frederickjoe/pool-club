@@ -66,7 +66,15 @@ class PoolGLView(
 
     fun updateSnapshot(snapshot: PoolSnapshot) {
         interaction = snapshot.interaction
-        if (snapshot.isReplay && !camera.interactingReplay) camera.resetReplayZoom()
+        if (snapshot.isReplay) {
+            if (!camera.interactingReplay) camera.onReplayEnter()
+            val rc = snapshot.replayCamera
+            if (rc != null) {
+                camera.setReplayAutoCamera(rc.targetX, rc.targetZ, rc.yawDeg, rc.pitchDeg, rc.distance)
+            }
+        } else if (camera.interactingReplay) {
+            camera.onReplayExit()
+        }
         camera.interactingReplay = snapshot.isReplay
         renderer.latestSnapshot = snapshot
         camera.onSnapshot(snapshot)
