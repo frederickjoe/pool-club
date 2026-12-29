@@ -22,7 +22,6 @@
     <string name="view_mode_tp_short">3P</string>
 
     <!-- home -->
-    <string name="home_badge">离线 · 真实物理</string>
     <string name="home_title">3D 桌球</string>
     <string name="home_subtitle">真实物理美式八球 · 指尖上的球台</string>
     <string name="home_career_title">生涯战绩</string>

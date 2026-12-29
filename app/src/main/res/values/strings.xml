@@ -22,7 +22,6 @@
     <string name="view_mode_tp_short">3P</string>
 
     <!-- home -->
-    <string name="home_badge">OFFLINE · REAL PHYSICS</string>
     <string name="home_title">3D POOL</string>
     <string name="home_subtitle">Realistic 8-ball physics, in your pocket</string>
     <string name="home_career_title">Career</string>

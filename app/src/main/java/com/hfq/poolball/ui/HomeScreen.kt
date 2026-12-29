@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -86,30 +87,30 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(top = 6.dp, bottom = 10.dp),
+                .navigationBarsPadding(),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val badgeShape = RoundedCornerShape(50)
-                Box(
-                    modifier = Modifier
-                        .clip(badgeShape)
-                        .background(Color(0x3347B987))
-                        .border(1.dp, Color(0x5547B987), badgeShape)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+            // 顶部固定栏：右上角玩法说明/设置
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(
+                    onClick = { onPlayClick(); showRules = true },
+                    contentDescription = stringResource(R.string.home_rules),
                 ) {
-                    Text(
-                        text = stringResource(R.string.home_badge),
-                        color = Color(0xFF9BE3C0),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.0.sp,
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = PoolColors.Gold,
+                        modifier = Modifier.size(21.dp),
                     )
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
                 GlassIconButton(
                     onClick = { onPlayClick(); showSettings = true },
                     contentDescription = stringResource(R.string.cd_settings),
@@ -123,181 +124,180 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.home_title),
-                        color = PoolColors.TextPrimary,
-                        fontSize = 34.sp,
-                        lineHeight = 38.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = TitleSerif,
-                        letterSpacing = 1.sp,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.home_subtitle),
-                        color = PoolColors.TextSecondary,
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                    )
-                }
-                Box(Modifier.width(92.dp).height(70.dp)) {
-                    PoolBallIcon(
-                        8, 54.dp,
-                        Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 0.dp),
-                    )
-                    PoolBallIcon(
-                        9, 34.dp,
-                        Modifier.align(Alignment.BottomStart).offset(x = 2.dp, y = (-3).dp),
-                    )
-                    PoolBallIcon(
-                        1, 24.dp,
-                        Modifier.align(Alignment.BottomEnd).offset(x = (-5).dp, y = (-2).dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // 生涯战绩
-            val cardShape = RoundedCornerShape(20.dp)
+            // 中间可滚动内容
             Column(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Color(0x9910261C))
-                    .border(1.dp, PoolColors.Gold.copy(alpha = 0.20f), cardShape)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(PoolColors.Gold))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.home_career_title),
-                        color = PoolColors.Gold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "8-BALL",
-                        color = PoolColors.TextTertiary,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.4.sp,
-                        fontFamily = DisplayFont,
-                    )
-                }
-                Spacer(Modifier.height(7.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    StatItem(career.gamesPlayed.toString(), stringResource(R.string.home_stat_games))
-                    StatItem("${career.winRatePercent}%", stringResource(R.string.home_stat_win_rate))
-                    StatItem(career.ballsPotted.toString(), stringResource(R.string.home_stat_potted))
-                    StatItem(career.bestWinStreak.toString(), stringResource(R.string.home_stat_streak))
-                }
-            }
+                Spacer(Modifier.height(8.dp))
 
-            Spacer(Modifier.height(12.dp))
-            SectionLabel(stringResource(R.string.home_mode_title))
-            Spacer(Modifier.height(5.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ModeCard(
-                    title = stringResource(R.string.home_mode_match),
-                    desc = stringResource(R.string.home_mode_match_desc),
-                    selected = !settings.practiceMode,
-                    onClick = { onUpdateSettings(settings.copy(practiceMode = false)) },
-                    modifier = Modifier.weight(1f),
-                )
-                ModeCard(
-                    title = stringResource(R.string.home_mode_practice),
-                    desc = stringResource(R.string.home_mode_practice_desc),
-                    selected = settings.practiceMode,
-                    onClick = { onUpdateSettings(settings.copy(practiceMode = true)) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.home_title),
+                            color = PoolColors.TextPrimary,
+                            fontSize = 34.sp,
+                            lineHeight = 38.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = TitleSerif,
+                            letterSpacing = 1.sp,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.home_subtitle),
+                            color = PoolColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Box(Modifier.width(92.dp).height(70.dp)) {
+                        PoolBallIcon(
+                            8, 54.dp,
+                            Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 0.dp),
+                        )
+                        PoolBallIcon(
+                            9, 34.dp,
+                            Modifier.align(Alignment.BottomStart).offset(x = 2.dp, y = (-3).dp),
+                        )
+                        PoolBallIcon(
+                            1, 24.dp,
+                            Modifier.align(Alignment.BottomEnd).offset(x = (-5).dp, y = (-2).dp),
+                        )
+                    }
+                }
 
-            if (!settings.practiceMode) {
                 Spacer(Modifier.height(10.dp))
-                SectionLabel(stringResource(R.string.home_difficulty_title))
+
+                // 生涯战绩
+                val cardShape = RoundedCornerShape(20.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Color(0x9910261C))
+                        .border(1.dp, PoolColors.Gold.copy(alpha = 0.20f), cardShape)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(PoolColors.Gold))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.home_career_title),
+                            color = PoolColors.Gold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "8-BALL",
+                            color = PoolColors.TextTertiary,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.4.sp,
+                            fontFamily = DisplayFont,
+                        )
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        StatItem(career.gamesPlayed.toString(), stringResource(R.string.home_stat_games))
+                        StatItem("${career.winRatePercent}%", stringResource(R.string.home_stat_win_rate))
+                        StatItem(career.ballsPotted.toString(), stringResource(R.string.home_stat_potted))
+                        StatItem(career.bestWinStreak.toString(), stringResource(R.string.home_stat_streak))
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                SectionLabel(stringResource(R.string.home_mode_title))
                 Spacer(Modifier.height(5.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Difficulty.entries.forEach { d ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModeCard(
+                        title = stringResource(R.string.home_mode_match),
+                        desc = stringResource(R.string.home_mode_match_desc),
+                        selected = !settings.practiceMode,
+                        onClick = { onUpdateSettings(settings.copy(practiceMode = false)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ModeCard(
+                        title = stringResource(R.string.home_mode_practice),
+                        desc = stringResource(R.string.home_mode_practice_desc),
+                        selected = settings.practiceMode,
+                        onClick = { onUpdateSettings(settings.copy(practiceMode = true)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (!settings.practiceMode) {
+                    Spacer(Modifier.height(10.dp))
+                    SectionLabel(stringResource(R.string.home_difficulty_title))
+                    Spacer(Modifier.height(5.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Difficulty.entries.forEach { d ->
+                            DifficultyPill(
+                                text = difficultyName(d),
+                                selected = settings.difficulty == d,
+                                accent = difficultyAccent(d),
+                                onClick = { onUpdateSettings(settings.copy(difficulty = d)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = difficultyDesc(settings.difficulty),
+                        color = PoolColors.TextSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SectionLabel(stringResource(R.string.home_breaker_title))
+                    Spacer(Modifier.height(5.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DifficultyPill(
-                            text = difficultyName(d),
-                            selected = settings.difficulty == d,
-                            accent = difficultyAccent(d),
-                            onClick = { onUpdateSettings(settings.copy(difficulty = d)) },
+                            text = stringResource(R.string.home_breaker_you),
+                            selected = settings.humanBreaks,
+                            accent = PoolColors.Gold,
+                            onClick = { onUpdateSettings(settings.copy(humanBreaks = true)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        DifficultyPill(
+                            text = stringResource(R.string.home_breaker_ai),
+                            selected = !settings.humanBreaks,
+                            accent = PoolColors.AccentBlue,
+                            onClick = { onUpdateSettings(settings.copy(humanBreaks = false)) },
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = difficultyDesc(settings.difficulty),
-                    color = PoolColors.TextSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
+                    text = stringResource(R.string.home_footer),
+                    modifier = Modifier.fillMaxWidth(),
+                    color = PoolColors.TextTertiary,
+                    fontSize = 10.sp,
+                    textAlign = TextAlign.Center,
+                    letterSpacing = 0.4.sp,
                 )
-                Spacer(Modifier.height(8.dp))
-                SectionLabel(stringResource(R.string.home_breaker_title))
-                Spacer(Modifier.height(5.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DifficultyPill(
-                        text = stringResource(R.string.home_breaker_you),
-                        selected = settings.humanBreaks,
-                        accent = PoolColors.Gold,
-                        onClick = { onUpdateSettings(settings.copy(humanBreaks = true)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    DifficultyPill(
-                        text = stringResource(R.string.home_breaker_ai),
-                        selected = !settings.humanBreaks,
-                        accent = PoolColors.AccentBlue,
-                        onClick = { onUpdateSettings(settings.copy(humanBreaks = false)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                Spacer(Modifier.height(6.dp))
             }
 
-            Spacer(Modifier.height(12.dp))
+            // 底部固定开始按钮
             GradientButton(
                 text = stringResource(if (settings.practiceMode) R.string.home_start_practice else R.string.home_start_match),
                 onClick = {
                     onPlayClick()
                     onStart(settings.practiceMode, settings.difficulty)
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 8.dp, bottom = 10.dp),
                 height = 54.dp,
                 fontSize = 17.5.sp,
                 corner = 18.dp,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton(
-                    text = stringResource(R.string.home_rules),
-                    onClick = { onPlayClick(); showRules = true },
-                    modifier = Modifier.weight(1f),
-                    height = 42.dp,
-                )
-                SecondaryButton(
-                    text = stringResource(R.string.home_settings),
-                    onClick = { onPlayClick(); showSettings = true },
-                    modifier = Modifier.weight(1f),
-                    height = 42.dp,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.home_footer),
-                modifier = Modifier.fillMaxWidth(),
-                color = PoolColors.TextTertiary,
-                fontSize = 10.sp,
-                textAlign = TextAlign.Center,
-                letterSpacing = 0.4.sp,
             )
         }
     }

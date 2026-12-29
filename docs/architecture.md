@@ -137,7 +137,7 @@ app/src/main/java/com/hfq/poolball/
 
 ## 首页与设置
 
-- 首页：面向 360dp 宽真机做单屏紧凑布局（仍保留 `verticalScroll` 兜底极小屏）：徽标、3D 球图标装饰、生涯战绩 4 项指标、模式卡（人机对战/自由练习）、难度三档（轻松/标准/高手，带说明文字）、开球方选择（你先开球/对手先开球，存入 `AppSettings.humanBreaks` / `poolball_prefs.human_breaks`，人机对战生效，自由练习固定玩家开球）、开始按钮、规则/设置入口。`PoolMatch` 记录 `breaker` 并随存档/深拷贝保存；对手先开球时初始阶段为 `AI_THINKING`、`ballInHand=true,kitchenOnly=true`，由 AI 规划厨房线后放球并开球。
+- 首页：面向 360dp 宽真机做单屏紧凑布局。结构为「顶部固定栏（右上角玩法说明信息图标 + 设置齿轮图标）+ 中间 `weight(1f)` 可滚动内容（3D 球图标标题、生涯战绩 4 项指标、模式卡人机对战/自由练习、难度三档带说明、开球方选择你先开球/对手先开球，存入 `AppSettings.humanBreaks` / `poolball_prefs.human_breaks`，人机对战生效，自由练习固定玩家开球、页脚）+ 底部固定开始按钮」。移除原「离线 · 真实物理」徽标与底部重复的玩法说明/设置文字按钮；极小屏时仅中间内容滚动，开始按钮保持固定。`PoolMatch` 记录 `breaker` 并随存档/深拷贝保存；对手先开球时初始阶段为 `AI_THINKING`、`ballInHand=true,kitchenOnly=true`，由 AI 规划厨房线后放球并开球。
 - 设置弹窗：语言（跟随系统/English/简体中文）、音效开关、瞄准辅助线开关；修改语言后 `Activity.recreate()` 即时生效（VM 保留整局）。
 - 首页模式/难度修改立即写入偏好，进程重启后恢复。
 
