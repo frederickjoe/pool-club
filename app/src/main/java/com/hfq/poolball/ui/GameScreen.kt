@@ -113,7 +113,7 @@ fun GameScreen(ui: PoolUi, vm: PoolViewModel) {
                 manual = replayManual,
                 onResumeTracking = { camera.resumeReplayAuto() },
                 onClose = vm::stopReplay,
-                onRestart = { camera.resetReplayView(); vm.restartReplay() },
+                onRestart = { vm.restartReplay() },
                 onCycleSpeed = vm::cycleReplaySpeed,
             )
         } else {

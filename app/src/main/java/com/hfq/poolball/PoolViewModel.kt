@@ -67,6 +67,8 @@ private class ReplayRecording(
     val trackBallId: Int,
     /** 追踪目标从母球切换到 [trackBallId] 的录像时间点（秒）。 */
     val trackSwitchT: Float,
+    /** 本杆全部落袋目标球 id（用于多球落袋时拉远镜头展示多球）。 */
+    val pottedIds: List<Int>,
 )
 
 /** 正在播放的回放状态。 */
@@ -84,6 +86,7 @@ private class ReplayPlayback(
     var camYaw: Float = Math.PI.toFloat()
     var camHasDir: Boolean = false
     var camLastNanos: Long = 0L
+    var camDist: Float = 3.7f
 }
 
 /** 供 GL 出杆动画使用的最近一次击球信息（击球瞬间的母球位置与方向）。 */
@@ -509,6 +512,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         val rec = ReplayRecording(
             finalFrames, duration, potted, analysis.stars, analysis.tags,
             tracking.first, tracking.second,
+            m.lastPotted.filter { it in 1..15 }.toList(),
         )
         lastReplay = rec
         val lostMatch = m.phase == Phase.GAME_OVER && m.winner != null && m.winner != m.lastShotShooter
@@ -824,16 +828,39 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
         val dur = rec.duration.coerceAtLeast(0.01f)
         val balls = sampleReplay(rec, rp.t)
         // 追踪主角：母球 -> 被打进的球（无进球时第一颗被击中的球），切换点在录像中预先计算
-        val trackId = if (rec.trackBallId != 0 && rp.t >= rec.trackSwitchT) rec.trackBallId else 0
+        val switched = rec.trackBallId != 0 && rp.t >= rec.trackSwitchT
+        val trackId = if (switched && rec.trackBallId != 0) rec.trackBallId else 0
         val targetBall = balls.firstOrNull { it.id == trackId }
             ?: balls.firstOrNull { it.id == 0 }
             ?: balls.firstOrNull()
         val dir = if (targetBall != null) trackDirection(rec, targetBall.id, rp.t) else null
+        // 多球落袋：取所有落袋球的位置质心作为构图中心，并按落点散布程度拉远镜头
+        val multiPotted = rec.pottedIds.size >= 2
+        val pottedPositions = if (multiPotted) rec.pottedIds.mapNotNull { id -> balls.firstOrNull { it.id == id } } else emptyList()
+        var desiredX = targetBall?.x ?: 0f
+        var desiredZ = targetBall?.z ?: 0f
+        var desiredDist = 3.7f
+        if (pottedPositions.isNotEmpty()) {
+            val cx = pottedPositions.map { it.x }.average().toFloat()
+            val cz = pottedPositions.map { it.z }.average().toFloat()
+            var spread = 0f
+            for (b in pottedPositions) {
+                spread = maxOf(spread, hypot((b.x - cx).toDouble(), (b.z - cz).toDouble()).toFloat())
+            }
+            if (switched) {
+                desiredX = cx
+                desiredZ = cz
+            }
+            // 2 球落袋至少拉到 1.45 倍距离，每多一球再远一些，并按落点散布补充距离
+            val countFactor = 1.45f + 0.25f * (rec.pottedIds.size - 2).coerceAtLeast(0)
+            desiredDist = (3.7f * countFactor + maxOf(0f, spread - 0.25f) * 1.6f).coerceIn(3.7f, 8.6f)
+        }
         val now = System.nanoTime()
         if (targetBall != null) {
             if (!rp.camInit) {
-                rp.camTargetX = targetBall.x
-                rp.camTargetZ = targetBall.z
+                rp.camTargetX = desiredX
+                rp.camTargetZ = desiredZ
+                rp.camDist = desiredDist
                 rp.camYaw = if (dir != null) normalizeAngle((dir + Math.PI).toDouble()).toFloat() else Math.PI.toFloat()
                 rp.camHasDir = dir != null
                 rp.camLastNanos = now
@@ -842,10 +869,13 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
                 val dt = ((now - rp.camLastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 rp.camLastNanos = now
                 if (dt > 0f) {
-                    // 位置平滑追赶：切到目标球时从接触点柔和滑过去，不跳镜
+                    // 位置平滑追赶：切到目标球/多球质心时柔和滑过去，不跳镜
                     val kPos = 1f - exp(-dt / 0.11f)
-                    rp.camTargetX += (targetBall.x - rp.camTargetX) * kPos
-                    rp.camTargetZ += (targetBall.z - rp.camTargetZ) * kPos
+                    rp.camTargetX += (desiredX - rp.camTargetX) * kPos
+                    rp.camTargetZ += (desiredZ - rp.camTargetZ) * kPos
+                    // 多球拉远也做平滑变焦，避免距离突变
+                    val kDist = 1f - exp(-dt / 0.45f)
+                    rp.camDist += (desiredDist - rp.camDist) * kDist
                     // 朝向平滑跟随球前进方向：指数收敛 + 最大角速度限制，碰撞/反弹不突变
                     if (dir != null) {
                         rp.camHasDir = true
@@ -876,6 +906,7 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
                 targetX = rp.camTargetX,
                 targetZ = rp.camTargetZ,
                 yawDeg = Math.toDegrees(rp.camYaw.toDouble()).toFloat(),
+                distance = rp.camDist,
             ),
         )
     }

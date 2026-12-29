@@ -331,12 +331,7 @@ class CameraController {
         onChanged?.invoke()
     }
 
-    fun resetReplayView() {
-        replayManual = false
-        replayManualState.value = false
-        replayZoom = 1f
-        onChanged?.invoke()
-    }
+
 
     /** 第一人称机位后移距离（1P 下双指捏合缩放，不复位轨道相机姿态）。 */
     @Volatile
