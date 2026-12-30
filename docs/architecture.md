@@ -15,6 +15,7 @@ app/src/main/java/com/hfq/poolball/
 ├── i18n/AppLocale.kt           # attachBaseContext 包装语言
 ├── ui/
 │   ├── Theme.kt                # 配色、字体、Material3 主题
+│   └── (res) drawable/ic_launcher_background|foreground、mipmap-anydpi(-v26)/ic_launcher：8 号球自适应图标
 │   ├── PoolUi.kt               # 不可变 UI 状态 GameUi/HomeUi/PoolUi → GL 快照
 │   ├── CommonUi.kt             # 对话框外壳、设置/规则/确认弹窗、球图标、notice 文案格式化
 │   ├── HomeScreen.kt           # 首页（模式/难度/生涯/设置/规则）

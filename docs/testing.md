@@ -243,6 +243,12 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - 模拟器（1080×2344/480dpi）实测三套新主题、开球（1 球落袋、无球出界/穿模）与 `logcat` 无 `FATAL EXCEPTION`/GL 错误；55 个 JVM 单测全绿（含物理/规则/AI 自对弈回归），Release v2/v3 签名验证通过。
 - **中袋判定收窄（2026-12-30）**：中袋半开口 `SIDE_MOUTH_R 0.062→0.056`、斜切退让 `0.014→0.012`；落袋捕获圆不再向洞内偏移（outset `0.016→0`），半径 `0.062→0.046`，即在鼻线高度横向可落袋半宽约 46mm（原约 60mm），中心线在 z=0.601-0.046=0.555 处触发下落。球贴库经过中袋时需球心进入更窄的圆或先碰圆润切角，不再轻易被宽捕获圆吸走；AI 自对弈与 55 个单测仍全绿。
 
+## 4.22 应用图标重做为 8 号球（2026-12-30）
+
+- 图标从“绿呢台面 + 小球”改为整颗黑色 8 号球：深绿台呢径向渐变底（画面中心 `#1A5A40` → 边缘 `#071F16`），径向渐变黑色球体（高光 `#4D5661` → 深黑 `#040506`）带边缘环境反光、左上弧形高光与镜面亮点、右下绿色台呢反光、白色号码圆与黑色粗体 8（上下圆环），下方柔和接触阴影。
+- 资源：`drawable/ic_launcher_background.xml`、`drawable/ic_launcher_foreground.xml`；`mipmap-anydpi-v26/ic_launcher.xml` 为 `<adaptive-icon>`，`mipmap-anydpi/ic_launcher.xml` 为 layer-list 传统回退；Manifest 改为 `android:icon` 与 `android:roundIcon` 均指向 `@mipmap/ic_launcher`；删除旧 `drawable/ic_launcher.xml`。
+- 模拟器安装 Debug 包后打开系统「应用信息」页截图确认：圆形自适应遮罩内为完整黑色 8 号球、白色 8 清晰、绿色台呢边缘可见，无裁切/缺资源异常；55 个单测全绿，Release v2/v3 签名通过。
+
 ## 5. 真机补充建议（有真机时）
 
 - 在 1080p/2K 真机上检查帧率与首帧耗时（SwiftShader 模拟器不代表真机 GPU 性能；真机首帧应远快于 3 s）。

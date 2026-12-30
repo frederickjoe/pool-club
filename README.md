@@ -4,6 +4,8 @@
 
 包名：`com.hfq.poolball` · `minSdk 24` / `targetSdk 35` · `versionName 1.0`
 
+应用图标为黑色 8 号球：深绿台呢径向渐变背景 + 带高光/台呢反光的渐变黑球、白色号码圆与黑色粗体 8；使用 Android 自适应图标（`mipmap-anydpi-v26`）并提供传统图标回退（`mipmap-anydpi`）。
+
 <p align="center">
   <img src="docs/screenshots/home.jpg" width="240" alt="首页">
   <img src="docs/screenshots/aim.jpg" width="240" alt="瞄准与辅助线">
