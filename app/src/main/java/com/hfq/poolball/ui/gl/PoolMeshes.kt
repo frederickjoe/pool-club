@@ -406,23 +406,36 @@ object PoolMeshes {
         val cw = PoolSpec.CUSHION_W.toFloat()
         val noseTop = PoolSpec.CUSHION_NOSE_TOP.toFloat()
         val backTop = PoolSpec.CUSHION_BACK_TOP.toFloat()
-        val cornerCut = PoolSpec.POCKET_CORNER_X - PoolSpec.HOLE_R
-        val sideGap = 0.062
-        val endCut = PoolSpec.POCKET_SIDE_Z - PoolSpec.HOLE_R
-        val cornerJawBevel = 0.034
-        val sideJawBevel = 0.012
+        val cornerCut = PoolSpec.POCKET_CORNER_X - PoolSpec.CORNER_MOUTH_R
+        val sideGap = PoolSpec.SIDE_MOUTH_R
+        val endCut = PoolSpec.POCKET_SIDE_Z - PoolSpec.CORNER_MOUTH_R
+        val cornerJawBevel = PoolSpec.CUSHION_JAW_CORNER
+        val sideJawBevel = PoolSpec.CUSHION_JAW_SIDE
         val K = (1.0 / 1.27).toFloat()
         val endFillet = 0.0048f
 
-        // 圆角截面：q 从鼻线 0 到后沿 cw，y 向上；鼻端 r=7.5mm、后沿 r=4.5mm
+        // 圆角截面：鼻线 q=0 取在球心高度 y=BALL_R（与物理碰撞边界一致）；
+        // 库边正面不严格垂直台面，而是向台内/上方倾斜收拢形成锐角，上下棱仍保持圆弧过渡。
         val slope = (backTop - noseTop) / cw
         val inv = 1f / kotlin.math.sqrt(1f + slope * slope)
         val rN = 0.0075f
         val rB = 0.0045f
-        val noseCenterY = noseTop + slope * rN - rN / inv
-        val backCenterQ = cw - rB
-        val backCenterY = noseTop + slope * backCenterQ - rB / inv
-        val angleTop = kotlin.math.atan2(inv, -slope * inv)
+        val tilt = Math.toRadians(14.0).toFloat()
+        val cosT = kotlin.math.cos(tilt)
+        val sinT = kotlin.math.sin(tilt)
+        val tanT = kotlin.math.tan(tilt)
+        val ballR = PoolSpec.BALL_R.toFloat()
+        // 前斜面 L1 过 (0,BALL_R)，指向台内的外法线 n1=(-cosT,-sinT)；顶面 L2 外法线 n2=(-slope,1)/|.|；
+        // 鼻端圆弧与两条直线相切，求圆心（noseCq, noseCy）
+        val n1q = -cosT; val n1y = -sinT
+        val n2q = -slope * inv; val n2y = inv
+        val b1 = n1y * ballR - rN
+        val b2 = n2y * noseTop - rN
+        val det = n1q * n2y - n1y * n2q
+        val noseCq = (b1 * n2y - n1y * b2) / det
+        val noseCy = (n1q * b2 - b1 * n2q) / det
+        val angleTop = kotlin.math.atan2(n2y, n2q)
+        val angleNose = Math.PI.toFloat() + tilt
         val arcSteps = 5
         val profQ = ArrayList<Float>()
         val profY = ArrayList<Float>()
@@ -435,14 +448,18 @@ object PoolMeshes {
             }
             profQ.add(qq); profY.add(yy); profV.add(vAcc)
         }
-        push(0f, 0f)
-        push(0f, noseCenterY)
+        // 底部起点（斜面前缘与台面交点）→ 球心高度 q=0 → 圆弧切点
+        push(tanT * ballR, 0f)
+        push(0f, ballR)
+        push(noseCq + rN * n1q, noseCy + rN * n1y)
         for (i in 1..arcSteps) {
             val t = i.toFloat() / arcSteps
-            val ang = Math.PI.toFloat() + (angleTop - Math.PI.toFloat()) * t
-            push(rN + rN * kotlin.math.cos(ang), noseCenterY + rN * kotlin.math.sin(ang))
+            val ang = angleNose + (angleTop - angleNose) * t
+            push(noseCq + rN * kotlin.math.cos(ang), noseCy + rN * kotlin.math.sin(ang))
         }
         val topStartQ = profQ.last(); val topStartY = profY.last()
+        val backCenterQ = cw - rB
+        val backCenterY = noseTop + slope * backCenterQ - rB / inv
         val topEndQ = backCenterQ - rB * slope * inv
         val topEndY = backCenterY + rB * inv
         // 若顶面中段过短则直接连接；保留直线段上的采样点保证 UV/圆角平顺
@@ -629,12 +646,14 @@ object PoolMeshes {
     private fun pocketLocalShapes(): Pair<List<Pair<Float, Float>>, List<Pair<Float, Float>>> {
         // 开口主体落在木框/库边侧，向台呢内侧只延伸到球被捕获时的边缘（约 0.04m），
         // 避免半圆缺口居中把台呢/木框切成两块。
+        // 角袋入口略微放大（与加大的角袋开口/斜切面一致）
+        val cornerScale = 1.08f
         val corner = catmullRomClosed(listOf(
             -0.044f to 0.000f, -0.038f to 0.022f, -0.030f to 0.038f, -0.012f to 0.041f,
             0.008f to 0.042f, 0.044f to 0.052f, 0.084f to 0.052f, 0.112f to 0.034f,
             0.126f to 0.000f, 0.112f to -0.034f, 0.084f to -0.052f, 0.044f to -0.052f,
             0.008f to -0.042f, -0.012f to -0.041f, -0.030f to -0.038f, -0.038f to -0.022f,
-        ), 8)
+        ), 8).map { (x, y) -> x * cornerScale to y * cornerScale }
         val side = catmullRomClosed(listOf(
             -0.040f to 0.000f, -0.036f to 0.026f, -0.024f to 0.046f, -0.006f to 0.056f,
             0.012f to 0.059f, 0.032f to 0.056f, 0.056f to 0.052f, 0.080f to 0.030f,

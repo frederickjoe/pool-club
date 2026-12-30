@@ -267,8 +267,8 @@ object PoolAi {
         val target = world.balls[targetId]
         if (target.pocketed) return null
         val pocket = PoolSpec.pockets[pocketIndex]
-        var ox = pocket.x - target.x
-        var oz = pocket.z - target.z
+        var ox = pocket.captureX - target.x
+        var oz = pocket.captureZ - target.z
         val potDist = hypot(ox, oz)
         if (potDist < 1e-4) return null
         ox /= potDist; oz /= potDist
@@ -288,7 +288,7 @@ object PoolAi {
         if (cutCos < minCut) return null
 
         if (!pathClear(world, cueX, cueZ, ghostX, ghostZ, targetId, margin)) return null
-        if (!pathClear(world, target.x, target.z, pocket.x, pocket.z, targetId, margin * 0.8)) return null
+        if (!pathClear(world, target.x, target.z, pocket.captureX, pocket.captureZ, targetId, margin * 0.8)) return null
 
         val sideBonus = if (pocket.corner) 10.0 else -6.0
         val score = 270.0 * cutCos * cutCos - 52.0 * cueDist - 68.0 * potDist + sideBonus
@@ -336,7 +336,7 @@ object PoolAi {
         if (abs(x) > maxX || abs(z) > maxZ) return false
         if (kitchenOnly && x > PoolSpec.HEAD_X - 0.001) return false
         for (p in PoolSpec.pockets) {
-            if (hypot(x - p.x, z - p.z) <= p.captureRadius + 0.014) return false
+            if (hypot(x - p.captureX, z - p.captureZ) <= p.captureRadius + 0.014) return false
         }
         for (i in 1..15) {
             val b = world.balls[i]
@@ -352,8 +352,8 @@ object PoolAi {
         val target = world.balls[targetId]
         if (target.pocketed) return null
         val pocket = PoolSpec.pockets[pocketIndex]
-        var ox = pocket.x - target.x
-        var oz = pocket.z - target.z
+        var ox = pocket.captureX - target.x
+        var oz = pocket.captureZ - target.z
         val pl = hypot(ox, oz)
         if (pl < 1e-4) return null
         ox /= pl; oz /= pl

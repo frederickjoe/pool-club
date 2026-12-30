@@ -624,8 +624,8 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (pocketIdx !in PoolSpec.pockets.indices) { potIndex++; continue }
             val pocket = PoolSpec.pockets[pocketIdx]
-            val px = pocket.x.toFloat()
-            val pz = pocket.z.toFloat()
+            val px = pocket.captureX.toFloat()
+            val pz = pocket.captureZ.toFloat()
             val cueX = cueStart?.x ?: start.x
             val cueZ = cueStart?.z ?: start.z
             val inX = start.x - cueX
@@ -870,21 +870,21 @@ class PoolViewModel(app: Application) : AndroidViewModel(app) {
                 rp.camLastNanos = now
                 if (dt > 0f) {
                     // 位置平滑追赶：切到目标球/多球质心时柔和滑过去，不跳镜
-                    val kPos = 1f - exp(-dt / 0.11f)
+                    val kPos = 1f - exp(-dt / 0.15f)
                     rp.camTargetX += (desiredX - rp.camTargetX) * kPos
                     rp.camTargetZ += (desiredZ - rp.camTargetZ) * kPos
                     // 多球拉远也做平滑变焦，避免距离突变
-                    val kDist = 1f - exp(-dt / 0.45f)
+                    val kDist = 1f - exp(-dt / 0.60f)
                     rp.camDist += (desiredDist - rp.camDist) * kDist
                     // 朝向平滑跟随球前进方向：指数收敛 + 最大角速度限制，碰撞/反弹不突变
                     if (dir != null) {
                         rp.camHasDir = true
                         val desiredYaw = normalizeAngle((dir + Math.PI).toDouble()).toFloat()
                         val diff = normalizeAngle((desiredYaw - rp.camYaw).toDouble()).toFloat()
-                        // 更平缓的视角跟随：时间常数 0.50s + 最大角速度 1.4 rad/s（约 80°/s）
-                        val kYaw = 1f - exp(-dt / 0.50f)
+                        // 更柔和的视角跟随：时间常数 0.75s + 最大角速度 0.85 rad/s（约 49°/s）
+                        val kYaw = 1f - exp(-dt / 0.75f)
                         var step = diff * kYaw
-                        val maxStep = 1.4f * dt
+                        val maxStep = 0.85f * dt
                         if (step > maxStep) step = maxStep
                         else if (step < -maxStep) step = -maxStep
                         rp.camYaw = normalizeAngle((rp.camYaw + step).toDouble()).toFloat()

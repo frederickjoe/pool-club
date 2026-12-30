@@ -938,7 +938,7 @@ class PoolRenderer(
         val pi = sinkPocket[id]
         if (pi !in PoolSpec.pockets.indices) { sinkActive[id] = false; return }
         val p = PoolSpec.pockets[pi]
-        val px = p.x.toFloat(); val pz = p.z.toFloat()
+        val px = p.captureX.toFloat(); val pz = p.captureZ.toFloat()
         val r = PoolSpec.BALL_R.toFloat()
         var x = sinkX[id]; var y = sinkY[id]; var z = sinkZ[id]
         var vx = sinkVx[id]; var vy = sinkVy[id]; var vz = sinkVz[id]
@@ -1410,7 +1410,7 @@ class PoolRenderer(
             var objLen = 0.52f
             if (g.predictedPocket in PoolSpec.pockets.indices) {
                 val p = PoolSpec.pockets[g.predictedPocket]
-                val d = hypot(p.x.toFloat() - tx, p.z.toFloat() - tz) - PoolSpec.HOLE_R.toFloat() * 0.55f
+                val d = hypot(p.captureX.toFloat() - tx, p.captureZ.toFloat() - tz) - PoolSpec.HOLE_R.toFloat() * 0.55f
                 objLen = d.coerceIn(0.16f, 1.35f)
             }
             val ex = tx + odx * objLen

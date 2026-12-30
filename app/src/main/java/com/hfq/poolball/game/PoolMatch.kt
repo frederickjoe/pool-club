@@ -245,7 +245,7 @@ class PoolMatch(
         if (x < -maxX - 1e-9 || x > maxX + 1e-9 || z < -maxZ - 1e-9 || z > maxZ + 1e-9) return false
         if (kitchenOnly && x > PoolSpec.HEAD_X + 1e-9) return false
         for (p in PoolSpec.pockets) {
-            if (hypot(x - p.x, z - p.z) <= p.captureRadius + 0.010) return false
+            if (hypot(x - p.captureX, z - p.captureZ) <= p.captureRadius + 0.010) return false
         }
         for (i in 1..15) {
             val b = world.balls[i]

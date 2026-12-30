@@ -34,15 +34,25 @@ object PoolSpec {
     const val FLOOR_Y = -0.80
 
     /**
-     * 袋口中心就在库边鼻线交点上（台面四角/长边中点），可视化球洞与物理落袋判定共用。
-     * 落袋捕获圆半径略大于球洞半径，球心进入圆内即落袋——球沿库边滚到袋口时会在
-     * 碰到库边之前被捕获，避免“先弹库再进袋”的失真。
+     * 袋口中心位于库边鼻线交点；角袋入口/斜切面适当加大，袋口捕获圆心向洞内偏移，
+     * 使球先按可见的库边斜切面碰撞，再在真正进入洞口时下落。
      */
     const val POCKET_CORNER_X = PLAY_L
     const val POCKET_SIDE_Z = PLAY_W
     const val HOLE_R = 0.060
-    const val POCKET_CORNER_CAPTURE = 0.066
-    const val POCKET_SIDE_CAPTURE = 0.065
+    /** 角袋入口沿库边的半开口（比原先 0.060 略大）。 */
+    const val CORNER_MOUTH_R = 0.066
+    /** 中袋入口沿库边的半开口。 */
+    const val SIDE_MOUTH_R = 0.062
+    /** 库边靠角袋/中袋斜切面从鼻线向后沿（CUSHION_W 方向）的轴向退让量。 */
+    const val CUSHION_JAW_CORNER = 0.046
+    const val CUSHION_JAW_SIDE = 0.014
+    /** 落袋捕获半径（球心进入捕获圆即开始下落，最终沉到台面以下才判定落袋）。 */
+    const val POCKET_CORNER_CAPTURE = 0.068
+    const val POCKET_SIDE_CAPTURE = 0.062
+    /** 捕获圆心从鼻线交点向洞内（台外）偏移，避免覆盖斜切面导致球未碰切面就被吸走。 */
+    const val POCKET_CORNER_CAPTURE_OUTSET = 0.022
+    const val POCKET_SIDE_CAPTURE_OUTSET = 0.016
 
     const val HEAD_X = -VIS_L * 0.5
     const val FOOT_X = VIS_L * 0.5
@@ -71,15 +81,28 @@ object PoolSpec {
     val mass = 1.0
     val inertia = 0.4 * mass * BALL_R * BALL_R
 
-    data class Pocket(val index: Int, val x: Double, val z: Double, val captureRadius: Double, val corner: Boolean)
+    data class Pocket(
+        val index: Int,
+        val x: Double,
+        val z: Double,
+        val captureRadius: Double,
+        val corner: Boolean,
+        val captureOutset: Double = 0.0,
+    ) {
+        private val ox: Double get() = if (corner) (if (x >= 0) 1.0 else -1.0) * java.lang.Math.sqrt(0.5) else 0.0
+        private val oz: Double get() = if (corner) (if (z >= 0) 1.0 else -1.0) * java.lang.Math.sqrt(0.5) else (if (z >= 0) 1.0 else -1.0)
+        /** 实际落袋捕获圆心（向洞内偏移后的位置）。 */
+        val captureX: Double get() = x + ox * captureOutset
+        val captureZ: Double get() = z + oz * captureOutset
+    }
 
     val pockets: List<Pocket> = listOf(
-        Pocket(0, POCKET_CORNER_X, POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true),
-        Pocket(1, -POCKET_CORNER_X, POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true),
-        Pocket(2, -POCKET_CORNER_X, -POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true),
-        Pocket(3, POCKET_CORNER_X, -POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true),
-        Pocket(4, 0.0, POCKET_SIDE_Z, POCKET_SIDE_CAPTURE, false),
-        Pocket(5, 0.0, -POCKET_SIDE_Z, POCKET_SIDE_CAPTURE, false),
+        Pocket(0, POCKET_CORNER_X, POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true, POCKET_CORNER_CAPTURE_OUTSET),
+        Pocket(1, -POCKET_CORNER_X, POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true, POCKET_CORNER_CAPTURE_OUTSET),
+        Pocket(2, -POCKET_CORNER_X, -POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true, POCKET_CORNER_CAPTURE_OUTSET),
+        Pocket(3, POCKET_CORNER_X, -POCKET_SIDE_Z, POCKET_CORNER_CAPTURE, true, POCKET_CORNER_CAPTURE_OUTSET),
+        Pocket(4, 0.0, POCKET_SIDE_Z, POCKET_SIDE_CAPTURE, false, POCKET_SIDE_CAPTURE_OUTSET),
+        Pocket(5, 0.0, -POCKET_SIDE_Z, POCKET_SIDE_CAPTURE, false, POCKET_SIDE_CAPTURE_OUTSET),
     )
 
     fun powerToSpeed(power: Double): Double {
@@ -177,6 +200,83 @@ class ShotEvents {
  * 16 颗球的物理世界。这里只负责真实的刚体运动、碰撞、摩擦、旋转与落袋，
  * 不包含任何规则；规则在 [com.hfq.poolball.game.PoolMatch] 中判定。
  */
+/** 球台库边碰撞面（XZ 平面线段 + 指向台内/自由侧的单位法线），与 PoolMeshes.cushions() 的可见切面严格一致。 */
+private data class CushionFace(
+    val ax: Double, val az: Double,
+    val bx: Double, val bz: Double,
+    val nx: Double, val nz: Double,
+    val capA: Boolean,
+    val capB: Boolean,
+)
+
+private object CushionFaces {
+    private fun face(
+        ax: Double, az: Double, bx: Double, bz: Double,
+        nx0: Double, nz0: Double,
+        capA: Boolean = true, capB: Boolean = true,
+    ): CushionFace {
+        val l = sqrt(nx0 * nx0 + nz0 * nz0).coerceAtLeast(1e-9)
+        return CushionFace(ax, az, bx, bz, nx0 / l, nz0 / l, capA, capB)
+    }
+
+    val ALL: List<CushionFace> = buildList {
+        val visL = PoolSpec.VIS_L
+        val visW = PoolSpec.VIS_W
+        val playL = PoolSpec.PLAY_L
+        val playW = PoolSpec.PLAY_W
+        val cw = PoolSpec.CUSHION_W
+        val cornerCut = PoolSpec.POCKET_CORNER_X - PoolSpec.CORNER_MOUTH_R
+        val endCut = PoolSpec.POCKET_SIDE_Z - PoolSpec.CORNER_MOUTH_R
+        val sideGap = PoolSpec.SIDE_MOUTH_R
+        val kCorner = PoolSpec.CUSHION_JAW_CORNER / cw
+        val kSide = PoolSpec.CUSHION_JAW_SIDE / cw
+
+        // 四条直库边（避开袋口开口）
+        for (sz in intArrayOf(-1, 1)) {
+            val s = sz.toDouble()
+            val z = s * playW
+            add(face(-cornerCut, z, -sideGap, z, 0.0, -s, capA = false, capB = false))
+            add(face(sideGap, z, cornerCut, z, 0.0, -s, capA = false, capB = false))
+        }
+        for (sx in intArrayOf(-1, 1)) {
+            val s = sx.toDouble()
+            val x = s * playL
+            add(face(x, -endCut, x, endCut, -s, 0.0, capA = false, capB = false))
+        }
+
+        // 角袋四条斜切面（每条库边各一条），从鼻线切口延伸到木框内沿
+        for (sx in intArrayOf(-1, 1)) {
+            val x = sx.toDouble()
+            for (sz in intArrayOf(-1, 1)) {
+                val z = sz.toDouble()
+                add(face(
+                    x * cornerCut, z * playW,
+                    x * (cornerCut + PoolSpec.CUSHION_JAW_CORNER), z * visW,
+                    x, -z * kCorner,
+                ))
+                add(face(
+                    x * playL, z * endCut,
+                    x * visL, z * (endCut + PoolSpec.CUSHION_JAW_CORNER),
+                    -x * kCorner, z,
+                ))
+            }
+        }
+
+        // 两个中袋的斜切面
+        for (sz in intArrayOf(-1, 1)) {
+            val z = sz.toDouble()
+            for (sx in intArrayOf(-1, 1)) {
+                val x = sx.toDouble()
+                add(face(
+                    x * sideGap, z * playW,
+                    x * (sideGap - PoolSpec.CUSHION_JAW_SIDE), z * visW,
+                    -x, -z * kSide,
+                ))
+            }
+        }
+    }
+}
+
 class PoolWorld {
     val balls: Array<BallState> = Array(16) { BallState(it) }
     val events = ShotEvents()
@@ -360,11 +460,11 @@ class PoolWorld {
         val dropDepth = r - b.y
         val fallT = (dropDepth / (r + r)).coerceIn(0.0, 1.0)
         val wallR = p.captureRadius * (1.0 - 0.38 * fallT)
-        val dx = b.x - p.x; val dz = b.z - p.z
+        val dx = b.x - p.captureX; val dz = b.z - p.captureZ
         val dist = hypot(dx, dz)
         if (dist > wallR && dist > 1e-6) {
             val nx = dx / dist; val nz = dz / dist
-            b.x = p.x + nx * wallR; b.z = p.z + nz * wallR
+            b.x = p.captureX + nx * wallR; b.z = p.captureZ + nz * wallR
             val vn = b.vx * nx + b.vz * nz
             if (vn > 0.0) {
                 b.vx -= (1.0 + 0.36) * vn * nx
@@ -458,8 +558,8 @@ class PoolWorld {
             val rr = p.captureRadius * p.captureRadius
             for (b in active) {
                 if (b.pocketed || b.falling) continue
-                val dx = b.x - p.x
-                val dz = b.z - p.z
+                val dx = b.x - p.captureX
+                val dz = b.z - p.captureZ
                 if (dx * dx + dz * dz <= rr) {
                     // 球刚越过袋口：进入袋内物理下落阶段，此时尚不判定落袋
                     b.falling = true
@@ -559,23 +659,44 @@ class PoolWorld {
     }
 
     private fun resolveCushions(b: BallState) {
-        val maxX = PoolSpec.PLAY_L - PoolSpec.BALL_R
-        val maxZ = PoolSpec.PLAY_W - PoolSpec.BALL_R
-        // X 方向两侧
-        if (b.x > maxX) {
-            b.x = maxX
-            cushionImpulse(b, -1.0, 0.0)
-        } else if (b.x < -maxX) {
-            b.x = -maxX
-            cushionImpulse(b, 1.0, 0.0)
-        }
-        // Z 方向两侧
-        if (b.z > maxZ) {
-            b.z = maxZ
-            cushionImpulse(b, 0.0, -1.0)
-        } else if (b.z < -maxZ) {
-            b.z = -maxZ
-            cushionImpulse(b, 0.0, 1.0)
+        val r = PoolSpec.BALL_R
+        for (f in CushionFaces.ALL) {
+            val abx = f.bx - f.ax
+            val abz = f.bz - f.az
+            val len2 = abx * abx + abz * abz
+            val t = if (len2 > 1e-12) {
+                (((b.x - f.ax) * abx + (b.z - f.az) * abz) / len2).coerceIn(0.0, 1.0)
+            } else 0.0
+            val px = f.ax + abx * t
+            val pz = f.az + abz * t
+            val dx = b.x - px
+            val dz = b.z - pz
+            if (t > 1e-6 && t < 1.0 - 1e-6) {
+                // 面内部：严格按切面法线做平面碰撞（直库边或斜切面）
+                val d = dx * f.nx + dz * f.nz
+                if (d < r) {
+                    val pen = r - d
+                    b.x += f.nx * pen
+                    b.z += f.nz * pen
+                    cushionImpulse(b, f.nx, f.nz)
+                }
+            } else {
+                // 圆润棱边/切面端点：按端点胶囊半径碰撞，避免尖锐角（直库端点与斜切面共享，只在斜切面上做圆角）
+                val capEnabled = if (t <= 0.0) f.capA else f.capB
+                if (!capEnabled) continue
+                val dist2 = dx * dx + dz * dz
+                if (dist2 < r * r) {
+                    val dist = sqrt(dist2)
+                    if (dist > 1e-9) {
+                        val nx = dx / dist
+                        val nz = dz / dist
+                        val pen = r - dist
+                        b.x += nx * pen
+                        b.z += nz * pen
+                        cushionImpulse(b, nx, nz)
+                    }
+                }
+            }
         }
     }
 
@@ -730,7 +851,7 @@ class PoolWorld {
         fun free(x: Double, z: Double): Boolean {
             if (abs(x) > maxX || abs(z) > maxZ) return false
             for (p in PoolSpec.pockets) {
-                if (hypot(x - p.x, z - p.z) <= p.captureRadius + 0.012) return false
+                if (hypot(x - p.captureX, z - p.captureZ) <= p.captureRadius + 0.012) return false
             }
             for (b in balls) {
                 if (b.pocketed) continue
@@ -841,8 +962,8 @@ fun computeAimGuide(world: PoolWorld, dirX: Double, dirZ: Double): AimGuide {
         var pocketIdx = -1
         var bestPocketT = Double.MAX_VALUE
         for (p in PoolSpec.pockets) {
-            val px = p.x - target.x
-            val pz = p.z - target.z
+            val px = p.captureX - target.x
+            val pz = p.captureZ - target.z
             val proj = px * nx + pz * nz
             if (proj <= 0.0) continue
             val perp = abs(px * nz - pz * nx)

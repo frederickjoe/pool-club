@@ -9,9 +9,9 @@ enum class TableTheme(
     val woodColor: Int,
 ) {
     CLASSIC("classic", Color.rgb(18, 104, 70), Color.rgb(54, 36, 27)),
-    MIDNIGHT("midnight", Color.rgb(22, 68, 140), Color.rgb(40, 28, 24)),
-    NEON("neon", Color.rgb(44, 26, 108), Color.rgb(28, 24, 42)),
-    CHERRY("cherry", Color.rgb(112, 32, 42), Color.rgb(86, 36, 26));
+    MIDNIGHT("midnight", Color.rgb(30, 58, 98), Color.rgb(42, 32, 28)),
+    NEON("neon", Color.rgb(48, 40, 70), Color.rgb(36, 32, 44)),
+    CHERRY("cherry", Color.rgb(84, 34, 38), Color.rgb(74, 36, 28));
 
     companion object {
         fun fromId(id: String?): TableTheme = entries.firstOrNull { it.id == id } ?: CLASSIC
