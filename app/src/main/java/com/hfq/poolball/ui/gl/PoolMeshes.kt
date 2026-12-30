@@ -646,8 +646,8 @@ object PoolMeshes {
     private fun pocketLocalShapes(): Pair<List<Pair<Float, Float>>, List<Pair<Float, Float>>> {
         // 开口主体落在木框/库边侧，向台呢内侧只延伸到球被捕获时的边缘（约 0.04m），
         // 避免半圆缺口居中把台呢/木框切成两块。
-        // 角袋入口略微放大（与加大的角袋开口/斜切面一致）
-        val cornerScale = 1.08f
+        // 角袋遮罩轮廓随角袋半开口成比例缩放，与库边切口/捕获圆保持贴合
+        val cornerScale = (PoolSpec.CORNER_MOUTH_R / 0.066 * 1.08).toFloat()
         val corner = catmullRomClosed(listOf(
             -0.044f to 0.000f, -0.038f to 0.022f, -0.030f to 0.038f, -0.012f to 0.041f,
             0.008f to 0.042f, 0.044f to 0.052f, 0.084f to 0.052f, 0.112f to 0.034f,

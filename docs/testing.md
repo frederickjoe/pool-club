@@ -249,6 +249,11 @@ adb shell am broadcast -a com.hfq.poolball.DEBUG_LEAVE -p com.hfq.poolball
 - 资源：`drawable/ic_launcher_background.xml`、`drawable/ic_launcher_foreground.xml`；`mipmap-anydpi-v26/ic_launcher.xml` 为 `<adaptive-icon>`，`mipmap-anydpi/ic_launcher.xml` 为 layer-list 传统回退；Manifest 改为 `android:icon` 与 `android:roundIcon` 均指向 `@mipmap/ic_launcher`；删除旧 `drawable/ic_launcher.xml`。
 - 模拟器安装 Debug 包后打开系统「应用信息」页截图确认：圆形自适应遮罩内为完整黑色 8 号球、白色 8 清晰、绿色台呢边缘可见，无裁切/缺资源异常；55 个单测全绿，Release v2/v3 签名通过。
 
+## 4.23 角袋进一步加宽（2026-12-30）
+
+- 参考真实 9 尺台角袋约 4.5"（114mm）口径与实拍照片，在 4.21 的基础上把角袋半开口 `CORNER_MOUTH_R 0.066→0.076`（两库边鼻尖对角口宽 `0.076×√2≈107.5mm≈4.23"`，约 1.88 个球宽），角袋斜切退让 `0.046→0.048`，角袋捕获半径 `0.068→0.076`（圆心仍向洞内偏移 22mm，内缘与洞口中线贴合）；角袋片元遮罩缩放随半开口联动（约 1.24 倍）。
+- 物理 `CushionFaces` 的直库/斜切线段自动跟随 `PoolSpec` 常量，碰撞仍严格按可见切面法线；中袋维持半开口 56mm/捕获半径 46mm 不变。55 个单测全绿（含物理/规则/AI 自对弈）。
+
 ## 5. 真机补充建议（有真机时）
 
 - 在 1080p/2K 真机上检查帧率与首帧耗时（SwiftShader 模拟器不代表真机 GPU 性能；真机首帧应远快于 3 s）。
