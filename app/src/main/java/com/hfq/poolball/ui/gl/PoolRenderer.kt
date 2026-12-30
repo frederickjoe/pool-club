@@ -295,6 +295,9 @@ class PoolRenderer(
 
     private val colorBuilder = ColorBuilder()
 
+    private class ScenePart(val mesh: GlMesh, val mat: SceneMat, val side: Int)
+    private var sceneParts: List<ScenePart> = emptyList()
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         initGl()
     }
@@ -361,6 +364,7 @@ class PoolRenderer(
         texPocketInner = PoolTextures.upload(PoolTextures.pocketInteriorBitmap(), true, true)
         texPocketCut = PoolTextures.upload(PoolTextures.pocketCutMaskBitmap(), false, false, mipmaps = false)
         uploadThemeTextures(themeSpec)
+        uploadScene(themeSpec.id)
         for (i in 0 until 16) {
             ballTex[i] = PoolTextures.upload(PoolTextures.ballBitmap(i, typeface), true, false)
         }
@@ -412,13 +416,31 @@ class PoolRenderer(
         texFelt = PoolTextures.upload(PoolTextures.feltBitmap(tf, spec), false, false)
     }
 
+    private fun uploadScene(themeId: String) {
+        sceneParts = PoolScene.build(themeId).map { part ->
+            ScenePart(uploadMesh(part.mesh), part.mat, part.wallSide)
+        }
+    }
+
+    private fun deleteScene() {
+        for (part in sceneParts) {
+            val vao = intArrayOf(part.mesh.vao)
+            GLES30.glDeleteVertexArrays(1, vao, 0)
+            val bo = intArrayOf(part.mesh.vbo, part.mesh.ebo)
+            GLES30.glDeleteBuffers(2, bo, 0)
+        }
+        sceneParts = emptyList()
+    }
+
     private fun applyThemeIfNeeded(id: String?) {
         val spec = TableThemes.spec(id)
         if (spec.id == themeSpec.id) return
         themeSpec = spec
+        deleteScene()
         val old = intArrayOf(texWood, texFloor, texRug, texEnv, texCloth, texFelt, texMaple)
         GLES30.glDeleteTextures(old.size, old, 0)
         uploadThemeTextures(spec)
+        uploadScene(spec.id)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
@@ -493,6 +515,11 @@ class PoolRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         }
+
+        // 2.5) 房间墙面与主题布景（吧台、座椅、霓虹、球杆架等）；依附当前朝向镜头内侧的墙面
+        litProg.use()
+        bindLitFrame(cam)
+        drawRoom(cam)
 
         // 3) 桌腿/裙板/台呢
         litProg.use()
@@ -637,6 +664,43 @@ class PoolRenderer(
             tintR = themeSpec.rugTint[0], tintG = themeSpec.rugTint[1], tintB = themeSpec.rugTint[2],
             spec = 0.06f, shininess = 10f, env = 0.02f,
         )
+    }
+
+    /** 主题房间布景：自动跳过位于相机身后的墙面及其挂载物，形成可环绕观察的剖面房间。 */
+    private fun drawRoom(cam: CameraMatrices) {
+        val eye = cam.eye
+        val identity = GlMath.identity()
+        for (part in sceneParts) {
+            val visible = when (part.side) {
+                PoolScene.SIDE_PX -> eye.x < PoolScene.HALF_X - 0.12f
+                PoolScene.SIDE_NX -> eye.x > -PoolScene.HALF_X + 0.12f
+                PoolScene.SIDE_PZ -> eye.z < PoolScene.HALF_Z - 0.12f
+                PoolScene.SIDE_NZ -> eye.z > -PoolScene.HALF_Z + 0.12f
+                else -> true
+            }
+            if (!visible) continue
+            val m = part.mat
+            val texId = when (m.tex) {
+                SceneTex.WOOD -> texWood
+                SceneTex.MAPLE -> texMaple
+                else -> 0
+            }
+            val normalId = when (m.tex) {
+                SceneTex.WOOD -> texWoodN
+                SceneTex.MAPLE -> texMapleN
+                else -> 0
+            }
+            drawMesh(
+                part.mesh, identity,
+                tex = texId, useTex = m.tex != SceneTex.NONE,
+                tintR = m.r, tintG = m.g, tintB = m.b,
+                spec = m.spec, shininess = m.shininess, env = m.env, coat = m.coat, metal = m.metal,
+                emissiveR = m.emR, emissiveG = m.emG, emissiveB = m.emB,
+                fog = m.fog,
+                normalTex = normalId,
+                bump = if (normalId != 0) m.bump else 0f,
+            )
+        }
     }
 
     /** 桌腿、底板、裙板与台呢（画在地面阴影之上）。 */

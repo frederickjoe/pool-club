@@ -27,6 +27,7 @@ app/src/main/java/com/hfq/poolball/
 │       ├── PoolMeshes.kt       # 球体、倒角盒、圆环、圆台、木框圆角顶轨、库边、袋口等网格
 │       ├── PoolTextures.kt     # 程序化贴图（台呢/木纹/地板/地毯/皮革/枫木/球面/阴影，支持主题）
 │       ├── TableThemes.kt      # 4 套主题配色规格（材质/灯光/球杆）
+│       ├── PoolScene.kt        # 4 套主题独立房间布景（墙板/吧台/酒瓶/座椅/霓虹/球杆架等程序化几何）
 │       ├── PoolSnapshot.kt     # GL 帧快照数据类（含 themeId/isReplay）
 │       ├── PoolGLView.kt       # GLSurfaceView + MSAA 4x 配置
 │       └── PoolRenderer.kt     # 着色器、灯光、阴影、球/球杆/辅助线/暗角渲染
@@ -114,7 +115,8 @@ app/src/main/java/com/hfq/poolball/
 - 球面贴图按 sRGB→线性（`pow(tex, 2.2)`）后参与光照，输出走 ACES 影调映射 + gamma，获得高对比、饱和但不过曝的漆面球。
 - 场景改为**单一大型平面顶灯**（中心 `(0,1.36,0)`，约 1.32m×0.48m）：通用 lit shader 用 3×3 面积采样平均得到宽阔柔和光池；球体 shader 用中心方向 + 宽热核/中光斑/大光晕近似大面光源倒影，反射光比漫射光更接近白色。
 - 环境反射来自 `PoolTextures.envBitmap(theme)` 生成的 1024×512 等距柱状环境贴图（`uEnvTex`，纹理单元 1）：上半球为暗色天花 + 单个大的暖色矩形灯罩 + 天花梁剪影 + 两侧壁灯，下半球为台呢倒影；`atan(R.z, -R.x)` 对齐反射方位，配合 Schlick Fresnel 产生边缘高光/台呢反射。配色由主题决定。
-- **主题系统（球桌与球杆）**：`data/TableTheme.kt` 定义 4 套主题 id（`classic/midnight/neon/cherry`）及设置预览色，`AppSettings.theme` 持久化到 `poolball_prefs.table_theme`（旧设置缺省经典黑胡桃）；`TableThemes.kt` 为每套主题提供 `TableThemeSpec`（台呢/纤维/织线、木纹/地板/枫木三档色、地毯 8 色、环境渐变/灯罩/壁灯/台呢反光色、顶灯与球面光色、清屏色、台呢绒光、地板/地毯 tint、球杆 5 段与巧粉配色）。`PoolSnapshot.themeId` 随快照传入 GL；`PoolRenderer.applyThemeIfNeeded` 检测到变化时在 GL 线程删除旧彩色贴图，重新生成并上传木纹/台呢/库边绒布/地板/地毯/环境/枫木贴图（法线贴图共用），同时逐帧更新灯光色、球面光色、清屏色、绒光/sheen、地板/地毯/巧粉与球杆 5 段着色。主题只影响渲染，不触碰物理、规则与存档对局数据。
+- **主题系统（球桌与球杆）**：`data/TableTheme.kt` 定义 4 套主题 id（`classic/midnight/neon/cherry`）及设置预览色，`AppSettings.theme` 持久化到 `poolball_prefs.table_theme`（旧设置缺省经典黑胡桃）；`TableThemes.kt` 为每套主题提供 `TableThemeSpec`（台呢/纤维/织线、木纹/地板/枫木三档色、地毯 8 色、环境渐变/灯罩/壁灯/台呢反光色、顶灯与球面光色、清屏色、台呢绒光、地板/地毯 tint、球杆 5 段与巧粉配色）。
+- **主题房间布景（`PoolScene.kt`）**：`PoolScene.build(themeId)` 用 `SceneBuilder` 把倒角盒/圆柱/圆环灯管合并成按 `SceneMat`（贴图类型`WOOD/MAPLE/NONE`、颜色、高光、环境反射、金属/清漆、自发光、雾化）+ 墙面归属分组的多批网格。房间外壳 `HALF_X=3.28 / HALF_Z=2.92 / FLOOR_Y=-0.80 / WALL_TOP=2.30`：四面墙、木护墙板与分格条、踢脚线/腰线/顶角线；四套主题各自布置背墙家具（边柜/酒柜、瓶阵、油画/圆环霓虹/巨型霓虹 8）、扶手椅、吧台与吧凳、圆桌、木桶、壁灯、落地霓虹与球杆架。`PoolRenderer.uploadScene` 上传各组 VAO/VBO，`applyThemeIfNeeded` 切主题时重建并释放旧场景网格；`drawRoom(cam)` 在房间外壳后绘制，`wallSide=0..3` 的部件按相机是否位于该墙内侧决定可见性（相机转到墙外侧时连同墙面/挂画/霓虹/背吧台一起隐藏，形成剖面房间，不遮挡球台）。所有部件为不透明几何，直接复用现有单顶灯 lit shader（霓虹/灯泡用 `uEmissive` 自发光）。`PoolSnapshot.themeId` 随快照传入 GL；`PoolRenderer.applyThemeIfNeeded` 检测到变化时在 GL 线程删除旧彩色贴图，重新生成并上传木纹/台呢/库边绒布/地板/地毯/环境/枫木贴图（法线贴图共用），同时逐帧更新灯光色、球面光色、清屏色、绒光/sheen、地板/地毯/巧粉与球杆 5 段着色。主题只影响渲染，不触碰物理、规则与存档对局数据。
 - 底接触 AO（球心高度推 `bottomAO`）与邻球接触 AO（光栅化前按 2R+5.2cm 内邻球方向/数量算 `uNeighborDir/uNeighborAO/uNeighborShade`）同时削弱漫射与环境光，邻球接触面与球堆缝隙更暗、更立体。
 - 母球使用偏冷白平衡 tint 抵消暖光，保持象牙白；幽灵母球复用同一 shader，半透明混合。
 - 球体网格 64×44 细分；仍使用四元数旋转矩阵 `T * R(q) * S(R)`，刷新率与物理姿态同步。
