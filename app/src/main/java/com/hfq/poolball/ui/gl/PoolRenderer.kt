@@ -6,6 +6,7 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import androidx.core.content.res.ResourcesCompat
 import com.hfq.poolball.R
+import com.hfq.poolball.data.TableTheme
 import com.hfq.poolball.physics.PoolSpec
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
@@ -57,6 +58,18 @@ private class GlProgram(val id: Int) {
     fun setMat4(name: String, m: FloatArray) {
         val l = loc(name)
         if (l >= 0) GLES30.glUniformMatrix4fv(l, 1, false, m, 0)
+    }
+
+    fun setVec3Array(name: String, data: FloatArray) {
+        var l = loc("$name[0]")
+        if (l < 0) l = loc(name)
+        if (l >= 0) GLES30.glUniform3fv(l, data.size / 3, data, 0)
+    }
+
+    fun setFloatArray(name: String, data: FloatArray) {
+        var l = loc("$name[0]")
+        if (l < 0) l = loc(name)
+        if (l >= 0) GLES30.glUniform1fv(l, data.size, data, 0)
     }
 
     companion object {
@@ -213,6 +226,7 @@ class PoolRenderer(
     private var viewW = 1
     private var viewH = 1
     private var themeSpec: TableThemeSpec = TableThemes.CLASSIC
+    private var sceneLights: List<SceneLight> = PoolScene.lights(TableTheme.CLASSIC.id)
     private var displayTypeface: Typeface? = null
 
     private lateinit var litProg: GlProgram
@@ -354,6 +368,7 @@ class PoolRenderer(
 
         displayTypeface = typeface
         themeSpec = TableThemes.spec(null)
+        sceneLights = PoolScene.lights(themeSpec.id)
         texWoodN = PoolTextures.upload(PoolTextures.woodNormalBitmap(), true, true)
         texLeather = PoolTextures.upload(PoolTextures.leatherBitmap(), true, true)
         texMapleN = PoolTextures.upload(PoolTextures.mapleNormalBitmap(), true, true)
@@ -436,6 +451,7 @@ class PoolRenderer(
         val spec = TableThemes.spec(id)
         if (spec.id == themeSpec.id) return
         themeSpec = spec
+        sceneLights = PoolScene.lights(spec.id)
         deleteScene()
         val old = intArrayOf(texWood, texFloor, texRug, texEnv, texCloth, texFelt, texMaple)
         GLES30.glDeleteTextures(old.size, old, 0)
@@ -583,6 +599,23 @@ class PoolRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texPocketCut)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        // 主题局部真实光源：壁灯/霓虹/吧台灯
+        val n = sceneLights.size.coerceAtMost(4)
+        litProg.setInt("uPLCount", n)
+        if (n > 0) {
+            val pos = FloatArray(12)
+            val col = FloatArray(12)
+            val range = FloatArray(4)
+            for (i in 0 until n) {
+                val l = sceneLights[i]
+                pos[i * 3] = l.x; pos[i * 3 + 1] = l.y; pos[i * 3 + 2] = l.z
+                col[i * 3] = l.r * l.intensity; col[i * 3 + 1] = l.g * l.intensity; col[i * 3 + 2] = l.b * l.intensity
+                range[i] = l.range
+            }
+            litProg.setVec3Array("uPLPos", pos)
+            litProg.setVec3Array("uPLColor", col)
+            litProg.setFloatArray("uPLRange", range)
+        }
     }
 
     private fun drawMesh(
@@ -1682,6 +1715,10 @@ class PoolRenderer(
             uniform sampler2D uCutMask;
             uniform vec4 uCutRect;
             uniform float uUseCut;
+            uniform int uPLCount;
+            uniform vec3 uPLPos[4];
+            uniform vec3 uPLColor[4];
+            uniform float uPLRange[4];
             uniform float uBump;
             uniform vec2 uNormalScale;
             uniform float uSheen;
@@ -1804,6 +1841,24 @@ class PoolRenderer(
 
                 // 细微轮廓光
                 col += uRimColor * pow(1.0 - ndv, 3.0) * uRim;
+                // 主题局部真实光源：壁灯/霓虹/吧台灯照亮墙面、家具与球台
+                for (int li = 0; li < 4; li++) {
+                    if (li >= uPLCount) break;
+                    vec3 Lp = uPLPos[li] - vWorldPos;
+                    float pd2 = dot(Lp, Lp);
+                    float pd = sqrt(max(pd2, 1e-5));
+                    float rng = max(uPLRange[li], 0.05);
+                    float cut = 1.0 - smoothstep(rng * 0.62, rng, pd);
+                    if (cut > 0.001) {
+                        vec3 Ld = Lp / pd;
+                        float nl = max(dot(N, Ld), 0.0);
+                        float att = cut / (0.34 + 1.15 * pd2);
+                        col += base.rgb * uPLColor[li] * (nl * att);
+                        float lb = max(dot(N, normalize(Ld + V)), 0.0);
+                        float lspec = pow(lb, max(uShininess, 4.0)) * att * uSpec * 1.4;
+                        col += uPLColor[li] * lspec;
+                    }
+                }
                 col += uEmissive;
 
                 // 远处雾化到暗色背景
