@@ -42,17 +42,17 @@ object PoolSpec {
     const val HOLE_R = 0.060
     /** 角袋入口沿库边的半开口（比原先 0.060 略大）。 */
     const val CORNER_MOUTH_R = 0.066
-    /** 中袋入口沿库边的半开口。 */
-    const val SIDE_MOUTH_R = 0.062
+    /** 中袋入口沿库边的半开口（略收窄，原 0.062）。 */
+    const val SIDE_MOUTH_R = 0.056
     /** 库边靠角袋/中袋斜切面从鼻线向后沿（CUSHION_W 方向）的轴向退让量。 */
     const val CUSHION_JAW_CORNER = 0.046
-    const val CUSHION_JAW_SIDE = 0.014
+    const val CUSHION_JAW_SIDE = 0.012
     /** 落袋捕获半径（球心进入捕获圆即开始下落，最终沉到台面以下才判定落袋）。 */
     const val POCKET_CORNER_CAPTURE = 0.068
-    const val POCKET_SIDE_CAPTURE = 0.062
+    const val POCKET_SIDE_CAPTURE = 0.046
     /** 捕获圆心从鼻线交点向洞内（台外）偏移，避免覆盖斜切面导致球未碰切面就被吸走。 */
     const val POCKET_CORNER_CAPTURE_OUTSET = 0.022
-    const val POCKET_SIDE_CAPTURE_OUTSET = 0.016
+    const val POCKET_SIDE_CAPTURE_OUTSET = 0.0
 
     const val HEAD_X = -VIS_L * 0.5
     const val FOOT_X = VIS_L * 0.5
