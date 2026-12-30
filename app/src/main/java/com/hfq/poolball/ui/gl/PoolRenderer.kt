@@ -599,23 +599,33 @@ class PoolRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texPocketCut)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        // 主题局部真实光源：壁灯/霓虹/吧台灯
-        val n = sceneLights.size.coerceAtMost(4)
+        // 主题局部真实光源：壁灯/霓虹/落地灯；依附墙面的灯在该墙被隐藏时一起关闭
+        val pos = FloatArray(12)
+        val col = FloatArray(12)
+        val range = FloatArray(4)
+        var n = 0
+        for (l in sceneLights) {
+            if (n >= 4) break
+            if (l.wallSide >= 0 && !wallVisible(l.wallSide, cam.eye)) continue
+            pos[n * 3] = l.x; pos[n * 3 + 1] = l.y; pos[n * 3 + 2] = l.z
+            col[n * 3] = l.r * l.intensity; col[n * 3 + 1] = l.g * l.intensity; col[n * 3 + 2] = l.b * l.intensity
+            range[n] = l.range
+            n++
+        }
         litProg.setInt("uPLCount", n)
         if (n > 0) {
-            val pos = FloatArray(12)
-            val col = FloatArray(12)
-            val range = FloatArray(4)
-            for (i in 0 until n) {
-                val l = sceneLights[i]
-                pos[i * 3] = l.x; pos[i * 3 + 1] = l.y; pos[i * 3 + 2] = l.z
-                col[i * 3] = l.r * l.intensity; col[i * 3 + 1] = l.g * l.intensity; col[i * 3 + 2] = l.b * l.intensity
-                range[i] = l.range
-            }
             litProg.setVec3Array("uPLPos", pos)
             litProg.setVec3Array("uPLColor", col)
             litProg.setFloatArray("uPLRange", range)
         }
+    }
+
+    private fun wallVisible(side: Int, eye: Vec3): Boolean = when (side) {
+        PoolScene.SIDE_PX -> eye.x < PoolScene.HALF_X - 0.12f
+        PoolScene.SIDE_NX -> eye.x > -PoolScene.HALF_X + 0.12f
+        PoolScene.SIDE_PZ -> eye.z < PoolScene.HALF_Z - 0.12f
+        PoolScene.SIDE_NZ -> eye.z > -PoolScene.HALF_Z + 0.12f
+        else -> true
     }
 
     private fun drawMesh(
@@ -704,14 +714,7 @@ class PoolRenderer(
         val eye = cam.eye
         val identity = GlMath.identity()
         for (part in sceneParts) {
-            val visible = when (part.side) {
-                PoolScene.SIDE_PX -> eye.x < PoolScene.HALF_X - 0.12f
-                PoolScene.SIDE_NX -> eye.x > -PoolScene.HALF_X + 0.12f
-                PoolScene.SIDE_PZ -> eye.z < PoolScene.HALF_Z - 0.12f
-                PoolScene.SIDE_NZ -> eye.z > -PoolScene.HALF_Z + 0.12f
-                else -> true
-            }
-            if (!visible) continue
+            if (part.side >= 0 && !wallVisible(part.side, eye)) continue
             val m = part.mat
             val texId = when (m.tex) {
                 SceneTex.WOOD -> texWood

@@ -31,6 +31,8 @@ data class SceneLight(
     val r: Float, val g: Float, val b: Float,
     val intensity: Float,
     val range: Float,
+    /** 依附的墙面 id；该墙被隐藏（相机在其外侧）时此光源随之关闭；-1 表示始终点亮（落地灯）。 */
+    val wallSide: Int = -1,
 )
 
 /** 一个已按材质/墙面可见性分组的场景批次。 */
@@ -74,28 +76,28 @@ object PoolScene {
     /** 每个主题的局部真实光源（最多 4 盏），位置与场景中的壁灯/落地灯/霓虹灯对应。 */
     fun lights(themeId: String): List<SceneLight> = when (TableTheme.fromId(themeId)) {
         TableTheme.CLASSIC -> listOf(
-            SceneLight(HALF_X - 0.24f, 1.54f, -0.72f, 1.0f, 0.70f, 0.36f, 2.2f, 3.0f),
-            SceneLight(HALF_X - 0.24f, 1.54f, 0.72f, 1.0f, 0.70f, 0.36f, 2.2f, 3.0f),
+            SceneLight(HALF_X - 0.24f, 1.54f, -0.72f, 1.0f, 0.70f, 0.36f, 2.2f, 3.0f, SIDE_PX),
+            SceneLight(HALF_X - 0.24f, 1.54f, 0.72f, 1.0f, 0.70f, 0.36f, 2.2f, 3.0f, SIDE_PX),
             SceneLight(-2.55f, 0.58f, 2.38f, 1.0f, 0.72f, 0.40f, 2.2f, 3.4f),
             SceneLight(-2.55f, 0.58f, -2.38f, 1.0f, 0.72f, 0.40f, 2.2f, 3.4f),
         )
         TableTheme.MIDNIGHT -> listOf(
-            SceneLight(HALF_X - 0.28f, 1.67f, 0f, 0.20f, 0.55f, 1.0f, 3.0f, 4.0f),
-            SceneLight(HALF_X - 0.22f, 0.35f, 0f, 0.14f, 0.40f, 1.0f, 1.8f, 3.2f),
-            SceneLight(0.8f, 1.0f, HALF_Z - 0.32f, 0.15f, 0.45f, 1.0f, 1.8f, 3.4f),
-            SceneLight(0.8f, 1.0f, -HALF_Z + 0.32f, 0.15f, 0.45f, 1.0f, 1.8f, 3.4f),
+            SceneLight(HALF_X - 0.28f, 1.67f, 0f, 0.20f, 0.55f, 1.0f, 3.0f, 4.0f, SIDE_PX),
+            SceneLight(HALF_X - 0.22f, 0.35f, 0f, 0.14f, 0.40f, 1.0f, 1.8f, 3.2f, SIDE_PX),
+            SceneLight(0.8f, 1.0f, HALF_Z - 0.32f, 0.15f, 0.45f, 1.0f, 1.8f, 3.4f, SIDE_PZ),
+            SceneLight(0.8f, 1.0f, -HALF_Z + 0.32f, 0.15f, 0.45f, 1.0f, 1.8f, 3.4f, SIDE_NZ),
         )
         TableTheme.NEON -> listOf(
-            SceneLight(HALF_X - 0.30f, 1.58f, 0f, 1.0f, 0.12f, 0.72f, 3.2f, 4.2f),
-            SceneLight(HALF_X - 0.30f, 1.13f, 0f, 0.10f, 0.82f, 1.0f, 2.8f, 3.8f),
-            SceneLight(-0.8f, 1.45f, HALF_Z - 0.30f, 1.0f, 0.12f, 0.72f, 1.8f, 3.2f),
-            SceneLight(0.8f, 1.45f, -HALF_Z + 0.30f, 0.10f, 0.82f, 1.0f, 1.8f, 3.2f),
+            SceneLight(HALF_X - 0.30f, 1.58f, 0f, 1.0f, 0.12f, 0.72f, 3.2f, 4.2f, SIDE_PX),
+            SceneLight(HALF_X - 0.30f, 1.13f, 0f, 0.10f, 0.82f, 1.0f, 2.8f, 3.8f, SIDE_PX),
+            SceneLight(-0.8f, 1.45f, HALF_Z - 0.30f, 1.0f, 0.12f, 0.72f, 1.8f, 3.2f, SIDE_PZ),
+            SceneLight(0.8f, 1.45f, -HALF_Z + 0.30f, 0.10f, 0.82f, 1.0f, 1.8f, 3.2f, SIDE_NZ),
         )
         TableTheme.CHERRY -> listOf(
-            SceneLight(HALF_X - 0.24f, 1.54f, -0.68f, 1.0f, 0.62f, 0.28f, 2.2f, 3.0f),
-            SceneLight(HALF_X - 0.24f, 1.54f, 0.68f, 1.0f, 0.62f, 0.28f, 2.2f, 3.0f),
-            SceneLight(1.55f, 1.52f, HALF_Z - 0.24f, 1.0f, 0.62f, 0.28f, 2.0f, 3.0f),
-            SceneLight(-1.55f, 1.52f, -HALF_Z + 0.24f, 1.0f, 0.62f, 0.28f, 2.0f, 3.0f),
+            SceneLight(HALF_X - 0.24f, 1.54f, -0.68f, 1.0f, 0.62f, 0.28f, 2.2f, 3.0f, SIDE_PX),
+            SceneLight(HALF_X - 0.24f, 1.54f, 0.68f, 1.0f, 0.62f, 0.28f, 2.2f, 3.0f, SIDE_PX),
+            SceneLight(1.55f, 1.52f, HALF_Z - 0.24f, 1.0f, 0.62f, 0.28f, 2.0f, 3.0f, SIDE_PZ),
+            SceneLight(-1.55f, 1.52f, -HALF_Z + 0.24f, 1.0f, 0.62f, 0.28f, 2.0f, 3.0f, SIDE_NZ),
         )
     }
 
@@ -277,11 +279,11 @@ object PoolScene {
         b.wallEl(metal, side, lat, 0.058f, y, 0.105f, 0.028f, 0.012f)
         b.wallEl(metal, side, lat, 0.016f, y + 0.010f, 0.012f, 0.155f, 0.005f)
         val (sx, sz) = b.wallXZ(side, lat, 0.155f)
-        b.cyl(metal, sx, y + 0.055f, sz, 0.010f, 0.115f, seg = 10)
-        b.cyl(glow, sx, y + 0.165f, sz, 0.096f, 0.165f, rTop = 0.062f, seg = 20)
-        b.cyl(metal, sx, y + 0.252f, sz, 0.064f, 0.016f, seg = 18)
-        b.sphere(bulb, sx, y + 0.13f, sz, 0.040f)
-        b.sphere(metal, sx, y + 0.272f, sz, 0.014f)
+        b.cyl(metal, sx, y + 0.055f, sz, 0.010f, 0.115f, seg = 10, side = side)
+        b.cyl(glow, sx, y + 0.165f, sz, 0.096f, 0.165f, rTop = 0.062f, seg = 20, side = side)
+        b.cyl(metal, sx, y + 0.252f, sz, 0.064f, 0.016f, seg = 18, side = side)
+        b.sphere(bulb, sx, y + 0.13f, sz, 0.040f, side = side)
+        b.sphere(metal, sx, y + 0.272f, sz, 0.014f, side = side)
     }
 
     private fun addFloorLamp(b: SceneBuilder, metal: SceneMat, glow: SceneMat, cx: Float, cz: Float) {
